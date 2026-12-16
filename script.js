@@ -17,8 +17,7 @@ const db = getFirestore(app);
 
 // --- 画像の表示元（Firebase Storage） ---
 // データベースには従来どおり "images/akkii/souki_01.png" のような相対パスが入っている。
-// 表示するときだけ Storage のURLに変換する。Storageに無い／読み込めない場合は、
-// 従来どおり GitHub 上の同じパスを自動で試す（移行中の安全策）。
+// 表示するときだけ Storage のURLに変換する。画像はすべて Firebase Storage に置く（GitHubには置かない）。
 function resolveImg(path) {
   if (!path) return path;
   if (/^(https?:|data:)/i.test(path)) return path;
@@ -27,15 +26,11 @@ function resolveImg(path) {
 }
 
 function setImgSrcWithFallback(imgEl, path) {
-  if (path && !/^(https?:|data:)/i.test(path)) {
-    imgEl.addEventListener('error', () => {
-      if (imgEl.dataset.fallback === '1') return;
-      imgEl.dataset.fallback = '1';
-      imgEl.src = path; // GitHub上の元の画像
-    });
-  }
   imgEl.src = resolveImg(path);
 }
+
+// 年ごとの台紙が登録されていないときの標準の台紙（Storage上）
+const DEFAULT_CARD_BG = 'images/card_background.png';
 const functions = getFunctions(app);
 
 // Cloud Functions 呼び出し定義
@@ -49,6 +44,7 @@ const getCurrentRequestFunc = httpsCallable(functions, 'getCurrentRequest');
 const getActiveExchangeEventFunc = httpsCallable(functions, 'getActiveExchangeEvent');
 const getExchangeHistoryFunc = httpsCallable(functions, 'getExchangeHistory');
 const submitExchangeFunc = httpsCallable(functions, 'submitExchange');
+const getCardConfigFunc = httpsCallable(functions, 'getCardConfig');
 
 // --- セッション管理 ---
 class SessionManager {
@@ -154,6 +150,48 @@ const loadingManager = new LoadingManager();
 
 // --- キャッシュとユーティリティ ---
 let cachedKeywords = null;
+
+// --- 年（シーズン）の切り替え ---
+// 管理者ページで設定した「現在の年」に合うスタンプと台紙だけを表示する。
+// 設定が取れない場合（未設定・通信失敗）は、従来どおりすべてのスタンプを表示する。
+const cardBgEl = document.querySelector('#card-container .card-bg');
+function revealCardBg() { if (cardBgEl) cardBgEl.style.opacity = ''; }
+if (cardBgEl) {
+  cardBgEl.style.opacity = '0';        // 年の台紙が決まるまで、一瞬だけ昔の台紙が見えるのを防ぐ
+  setTimeout(revealCardBg, 2500);      // 何があっても2.5秒後には必ず表示する
+}
+
+let cardConfigPromise = null;
+function loadCardConfig() {
+  if (!cardConfigPromise) {
+    cardConfigPromise = (async () => {
+      let cfg = null;
+      try {
+        const res = await getCardConfigFunc();
+        if (res.data && res.data.success && res.data.configured) cfg = res.data;
+      } catch (err) {
+        console.warn('card config unavailable; showing all stamps', err);
+      }
+      const bgPath = (cfg && cfg.backgrounds && cfg.backgrounds[String(cfg.season)]) || DEFAULT_CARD_BG;
+      if (cardBgEl) {
+        cardBgEl.addEventListener('load', revealCardBg, { once: true });
+        cardBgEl.addEventListener('error', revealCardBg, { once: true });
+        setImgSrcWithFallback(cardBgEl, bgPath);
+      } else {
+        revealCardBg();
+      }
+      return cfg;
+    })();
+  }
+  return cardConfigPromise;
+}
+
+// スタンプ設定が何年用か（season が無い昔の設定は legacySeason 扱い）
+function keywordSeason(norm, cfg) {
+  const n = Number(norm.season);
+  return (norm.season !== undefined && norm.season !== null && norm.season !== '' && Number.isInteger(n))
+    ? n : cfg.legacySeason;
+}
 
 async function loadAllKeywords() {
   if (cachedKeywords) return cachedKeywords;
@@ -310,8 +348,7 @@ function calculatePoints(userData){
 async function loadStamps(userData) {
   clearStampsFromUI();
   const keywordCache = await loadAllKeywords();
-  const w = cardContainer.clientWidth;
-  const h = cardContainer.clientHeight;
+  const cfg = await loadCardConfig();
   const ignoreKeys = ['password', 'secretQuestion', 'secretAnswerHash', 'membershipPoint', 'stampPoint', 'colorsingPoint', 'totalPoint', 'images', 'createdAt'];
 
   Object.keys(userData).forEach(keyword => {
@@ -323,6 +360,9 @@ async function loadStamps(userData) {
     const norm = {};
     for(const k of Object.keys(d)){ norm[k.replace(/^['"]+|['"]+$/g,'')] = d[k]; }
 
+    // 現在の年と違う年のスタンプは、台紙には出さない（ポイントは別計算なので持ち越される）
+    if (cfg && keywordSeason(norm, cfg) !== cfg.season) return;
+
     const src = extractImgField(norm);
     if(!src) return;
 
@@ -330,9 +370,10 @@ async function loadStamps(userData) {
     img.className = 'stamp';
     img.style.position = 'absolute';
     img.style.transform = 'translate(-50%, -50%)';
-    img.style.left = (Number(norm.x) * w) + 'px';
-    img.style.top = (Number(norm.y) * h) + 'px';
-    img.style.width = (Number(norm.widthPercent) * w) + 'px';
+    // 台紙に対する割合（%）で指定する。台紙の画像が入れ替わっても、画面の大きさが変わってもずれない
+    img.style.left = (Number(norm.x) * 100) + '%';
+    img.style.top = (Number(norm.y) * 100) + '%';
+    img.style.width = (Number(norm.widthPercent) * 100) + '%';
     img.onload = () => cardContainer.appendChild(img);
     setImgSrcWithFallback(img, src);
   });
@@ -428,16 +469,6 @@ function renderExchangeItems(items) {
 
   exchangeItemsContainer.querySelectorAll('.exchange-item-qty').forEach(sel => {
     sel.addEventListener('change', updateExchangeEstimate);
-  });
-
-  // グッズ画像がStorageから読めなかった場合は、GitHub上の元の画像を試す
-  exchangeItemsContainer.querySelectorAll('.exchange-item-image').forEach(im => {
-    im.addEventListener('error', () => {
-      const orig = im.dataset.orig;
-      if (im.dataset.fallback === '1' || !orig || /^(https?:|data:)/i.test(orig)) return;
-      im.dataset.fallback = '1';
-      im.src = orig;
-    });
   });
 
   updateExchangeEstimate();
@@ -999,8 +1030,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     loadingManager.show('前回のセッションを復元中...');
   }
   
-  // キーワードを読み込み始める
+  // キーワードと年の設定を読み込み始める（ログイン前から、その年の台紙を表示する）
   const kwPromise = loadAllKeywords();
+  loadCardConfig();
   
   if (session) {
     try {

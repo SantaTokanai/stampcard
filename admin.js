@@ -571,6 +571,35 @@ adminTabBtnUsers.addEventListener('click', async () => {
 
 const ADMIN_SESSION_KEY = 'admin_password';
 
+// ログイン状態の保存：「ログインしたままにする」にチェックがあると、この端末のブラウザに30日間保存する。
+// 使うたびに30日が延びる。ログアウト、またはパスワードが変わったときは消える。
+const ADMIN_KEEP_KEY = 'admin_keep_login';
+const KEEP_DAYS = 30;
+const KEEP_MS = KEEP_DAYS * 24 * 60 * 60 * 1000;
+
+function readKeptPassword() {
+  try {
+    const raw = localStorage.getItem(ADMIN_KEEP_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    if (obj && typeof obj.pwd === 'string' && obj.pwd && Number(obj.exp) > Date.now()) return obj.pwd;
+    localStorage.removeItem(ADMIN_KEEP_KEY);
+  } catch (e) { /* 保存が使えない環境では毎回ログインになる */ }
+  return null;
+}
+function keepPassword(pwd) {
+  try { localStorage.setItem(ADMIN_KEEP_KEY, JSON.stringify({ pwd, exp: Date.now() + KEEP_MS })); } catch (e) {}
+}
+function forgetPassword() {
+  try { localStorage.removeItem(ADMIN_KEEP_KEY); } catch (e) {}
+  try { sessionStorage.removeItem(ADMIN_SESSION_KEY); } catch (e) {}
+}
+// 通信の一時的な失敗か（パスワードの誤りではないか）
+function isTemporaryError(err) {
+  const code = String((err && err.code) || '');
+  return navigator.onLine === false || /unavailable|deadline-exceeded|cancelled/.test(code);
+}
+
 async function loginWithPassword(pwd, { isAuto = false } = {}) {
   if (!isAuto) {
     adminLoginBtn.disabled = true;
@@ -584,8 +613,12 @@ async function loginWithPassword(pwd, { isAuto = false } = {}) {
       allEvents = result.data.events;
       allSubmissions = result.data.submissions;
       currentAdminPassword = pwd;
-      sessionStorage.setItem(ADMIN_SESSION_KEY, pwd);
+      try { sessionStorage.setItem(ADMIN_SESSION_KEY, pwd); } catch (e) {}
+      const keepBox = document.getElementById('admin-keep-login');
+      if (isAuto ? !!readKeptPassword() : (keepBox ? keepBox.checked : false)) keepPassword(pwd);
+      else if (!isAuto) { try { localStorage.removeItem(ADMIN_KEEP_KEY); } catch (e) {} }
 
+      document.body.classList.add('admin-in');
       adminLoginSection.style.display = 'none';
       adminDashboard.style.display = 'block';
 
@@ -597,7 +630,12 @@ async function loginWithPassword(pwd, { isAuto = false } = {}) {
   } catch (err) {
     console.error('admin login error:', err);
     if (isAuto) {
-      sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      if (isTemporaryError(err)) {
+        // 通信の不調。保存したログイン情報は消さず、再読み込みで続きから入れるようにする
+        adminLoginMsg.textContent = '通信に失敗しました。電波を確認して、ページを再読み込みしてください';
+      } else {
+        forgetPassword();
+      }
     } else {
       adminLoginMsg.textContent = 'パスワードが正しくないか、通信に失敗しました';
     }
@@ -624,12 +662,13 @@ adminPasswordInput.addEventListener('keydown', (e) => {
 });
 
 adminLogoutBtn.addEventListener('click', () => {
-  sessionStorage.removeItem(ADMIN_SESSION_KEY);
+  forgetPassword();
   location.reload();
 });
 
 (async function tryAutoLogin() {
-  const saved = sessionStorage.getItem(ADMIN_SESSION_KEY);
+  let saved = readKeptPassword();
+  if (!saved) { try { saved = sessionStorage.getItem(ADMIN_SESSION_KEY); } catch (e) {} }
   if (saved) {
     await loginWithPassword(saved, { isAuto: true });
   }

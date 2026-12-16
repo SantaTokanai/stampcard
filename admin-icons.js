@@ -3,7 +3,7 @@
 
 const BUCKET = 'stampcard-project.firebasestorage.app';
 const MAX_BYTES = 5 * 1024 * 1024;
-const CARD_BG = 'images/card_background.png'; // 台紙（GitHub側に置いたまま）
+const CARD_BG = 'images/card_background.png'; // 台紙（年ごとの登録が無いときの標準。Storageにあります）
 
 export function storageUrl(path) {
   return `https://firebasestorage.googleapis.com/v0/b/${BUCKET}/o/${encodeURIComponent(path)}?alt=media`;
@@ -46,7 +46,11 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     keywords: null,     // [{id,img,x,y,widthPercent,actualFieldName}]
     users: null,        // [{nickname,...}]
     sub: 'images',
-    editing: null       // { isNew, id }
+    editing: null,      // { isNew, id }
+    config: null,       // 年の設定 { configured, season, legacySeason, backgrounds }
+    configError: '',
+    extraYears: [],     // 画面上で「年を追加」した年
+    seasonFilter: 'all'
   };
 
   root.innerHTML = `
@@ -54,18 +58,21 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       <button type="button" class="admin-tab-btn admin-tab-btn-active" data-sub="images">🖼 画像</button>
       <button type="button" class="admin-tab-btn" data-sub="stamps">📍 スタンプ配置</button>
       <button type="button" class="admin-tab-btn" data-sub="users">🎁 ユーザーのアイコン</button>
+      <button type="button" class="admin-tab-btn" data-sub="season">📅 年の切り替え</button>
+      <button type="button" class="admin-tab-btn" data-sub="check">👁 ユーザー確認・pt</button>
     </nav>
 
     <datalist id="ic-img-datalist"></datalist>
     <datalist id="ic-folder-list"></datalist>
     <datalist id="ic-user-datalist"></datalist>
+    <datalist id="ic-year-datalist"></datalist>
 
     <!-- 画像 -->
     <section id="ic-sub-images">
       <div class="ic-desc">
-        <strong>画像の倉庫です。</strong>ここで画像をアップロード／削除します。<br>
-        アップしただけではサイトに表示されません。次に「📍 スタンプ配置」（台紙に押すスタンプにする）か、
-        「🎁 ユーザーのアイコン」（ユーザーにプレゼントする）で使います。
+        <strong>画像の倉庫です。</strong>画像はすべてここ（Firebase）に置きます。<br>
+        アップしただけではサイトに表示されません。アップロードすると<strong>続けて使い道（スタンプ／台紙／ユーザーへのプレゼント）を選べます</strong>。
+        「⚠ 未使用」の印は、どこにも登録されていない画像です。
       </div>
       <div class="admin-panel ic-box">
         <div class="ic-title">画像をアップロード</div>
@@ -78,13 +85,31 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
         </label>
         <button type="button" id="ic-up-btn" class="btn-cta" style="margin-top:8px;">アップロード</button>
         <div id="ic-up-status" class="ic-status"></div>
+        <div id="ic-up-after"></div>
+      </div>
+
+      <div class="admin-panel ic-box">
+        <div class="ic-title">画像チェック</div>
+        <div class="ic-hint">スタンプ・台紙・ユーザーのアイコン・グッズ交換が指している画像が、すべて Firebase にあるかを調べます。「？」になる画像が無いかの確認に使います。</div>
+        <button type="button" id="ic-check-btn" class="admin-tab-btn">🔍 画像チェックを実行</button>
+        <div id="ic-check-result"></div>
       </div>
 
       <div class="admin-panel ic-box">
         <div class="ic-title">登録済みの画像 <span id="ic-img-count" class="ic-muted"></span></div>
+        <div id="ic-unused-banner"></div>
         <input type="text" id="ic-img-filter" placeholder="絞り込み（例: souki）" autocomplete="off">
         <div id="ic-img-grid"></div>
       </div>
+    </section>
+
+    <!-- 年の切り替え -->
+    <section id="ic-sub-season" style="display:none;">
+      <div class="ic-desc">
+        <strong>スタンプカードの「年」を切り替えます。</strong>切り替えると、マイページには<strong>その年のスタンプと台紙だけ</strong>が出ます。<br>
+        ポイントは押した記録から計算されるので、<strong>年が変わっても持ち越されます</strong>。前の年のスタンプ設定は消えず、年を戻せばすぐ元に戻ります。
+      </div>
+      <div id="ic-season-body"></div>
     </section>
 
     <!-- スタンプ配置 -->
@@ -97,6 +122,7 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
         <div class="admin-panel ic-box">
           <button type="button" id="ic-stamp-new" class="btn-cta">＋ 新しいスタンプ設定を作る</button>
           <input type="text" id="ic-stamp-filter" placeholder="絞り込み（例: souki）" autocomplete="off" style="margin-top:8px;">
+          <select id="ic-stamp-season" style="margin-top:8px;"></select>
         </div>
         <div id="ic-stamp-list"></div>
       </div>
@@ -106,14 +132,24 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
           <div class="ic-title" id="ic-ed-title"></div>
 
           <label class="field-label">合言葉（キーワードID）</label>
-          <input type="text" id="ic-ed-id" autocomplete="off" placeholder="例: souki_07">
+          <input type="text" id="ic-ed-id" autocomplete="off" placeholder="例: souki_07 ／ 2027年なら souki_2027_01">
+
+          <label class="field-label" style="margin-top:8px;">何年のスタンプか（台紙もこの年のものが表示されます）</label>
+          <input type="number" id="ic-ed-season" list="ic-year-datalist" min="2000" max="2100" step="1" placeholder="例: 2027">
+          <div class="ic-hint">2027年用のIDは、2026年と<strong>別の名前</strong>にしてください（年を入れるのがおすすめ）。同じ名前だと、2026年に押した人は「すでに押した」扱いになります。</div>
 
           <label class="field-label" style="margin-top:8px;">画像（登録済みから選択。入力して絞り込めます）</label>
           <input type="text" id="ic-ed-img" list="ic-img-datalist" autocomplete="off" placeholder="例: images/akkii/souki_01.png">
+          <div class="ic-inline-up">
+            <div class="ic-hint"><strong>新しい画像はここでアップロードできます</strong>（選ぶと、アップロードしてこの欄に自動で入ります）</div>
+            <input type="text" id="ic-ed-up-folder" list="ic-folder-list" autocomplete="off" placeholder="保存先フォルダ（空欄なら images 直下。例: akkii）">
+            <input type="file" id="ic-ed-up-file" accept="image/png,image/jpeg,image/gif,image/webp" style="margin-top:6px;">
+            <div id="ic-ed-up-status" class="ic-status"></div>
+          </div>
 
           <div class="note-text" style="margin-top:10px;">台紙をタップ（またはドラッグ）すると、スタンプの中心がその位置に移ります</div>
           <div id="ic-ed-preview" class="ic-preview">
-            <img class="ic-card-bg" src="${esc(CARD_BG)}" alt="台紙">
+            <img class="ic-card-bg" src="${esc(resolveImg(CARD_BG))}" alt="台紙">
             <img id="ic-ed-stamp" class="ic-stamp" alt="" style="display:none;">
           </div>
 
@@ -138,12 +174,28 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       </div>
     </section>
 
+    <!-- ユーザー確認・pt -->
+    <section id="ic-sub-check" style="display:none;">
+      <div class="ic-desc">
+        <strong>ユーザーのマイページが、どう表示されているかを確認します。</strong>スタンプ・台紙・アイコン・ポイントを再現し、
+        画像が見つからない（「？」になる）ものがあれば警告します。<br>
+        ここで<strong>「カラシン推しpt」の増減</strong>もできます（他のポイントは変わりません。履歴が残ります）。
+      </div>
+      <div class="admin-panel ic-box">
+        <label class="field-label">ユーザーを選ぶ</label>
+        <input type="text" id="ic-chk-input" list="ic-user-datalist" autocomplete="off" placeholder="ニックネームを入力 または 候補から選択">
+        <button type="button" id="ic-chk-load" class="btn-cta" style="margin-top:8px;">確認する</button>
+      </div>
+      <div id="ic-chk-detail"></div>
+    </section>
+
     <!-- ユーザーのアイコン -->
     <section id="ic-sub-users" style="display:none;">
       <div class="ic-desc">
         <strong>ユーザーに贈るアイコンの管理です。</strong>ユーザーを選ぶと、そのユーザーの「アイコン置き場」に入っている画像が出ます。
         追加（プレゼント）と、外すことができます。
       </div>
+      <div id="ic-gift-pending"></div>
       <div class="admin-panel ic-box">
         <label class="field-label">ユーザーを選ぶ</label>
         <input type="text" id="ic-user-input" list="ic-user-datalist" autocomplete="off" placeholder="ニックネームを入力 または 候補から選択">
@@ -185,8 +237,194 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     $('ic-sub-images').style.display = name === 'images' ? 'block' : 'none';
     $('ic-sub-stamps').style.display = name === 'stamps' ? 'block' : 'none';
     $('ic-sub-users').style.display = name === 'users' ? 'block' : 'none';
+    $('ic-sub-season').style.display = name === 'season' ? 'block' : 'none';
+    $('ic-sub-check').style.display = name === 'check' ? 'block' : 'none';
+    if (name === 'check') loadUsers();
     if (name === 'stamps') loadKeywords();
     if (name === 'users') loadUsers();
+    if (name === 'season') loadSeason();
+  }
+
+  // ---------- 年の設定 ----------
+  const DEFAULT_CFG = { configured: false, season: null, legacySeason: 2026, backgrounds: {} };
+  const getCfg = () => state.config || DEFAULT_CFG;
+
+  async function loadConfig(force = false) {
+    if (state.config && !force) return;
+    try {
+      state.config = await call('getCardConfig');
+      state.configError = '';
+    } catch (err) {
+      console.error('getCardConfig error:', err);
+      state.config = null;
+      state.configError = errMsg(err);
+    }
+  }
+
+  const seasonOf = (k) => (Number.isInteger(k.season) ? k.season : getCfg().legacySeason);
+
+  function knownYears() {
+    const cfg = getCfg();
+    const set = new Set();
+    Object.keys(cfg.backgrounds || {}).forEach(y => set.add(Number(y)));
+    if (Number.isInteger(cfg.season)) set.add(cfg.season);
+    set.add(cfg.legacySeason);
+    (state.keywords || []).forEach(k => set.add(seasonOf(k)));
+    state.extraYears.forEach(y => set.add(y));
+    const thisYear = new Date().getFullYear();
+    set.add(thisYear); set.add(thisYear + 1);
+    return [...set].filter(Number.isInteger).sort((a, b) => b - a);
+  }
+
+  async function loadSeason() {
+    $('ic-season-body').innerHTML = `<div class="note-text" style="text-align:center;padding:16px;">読み込み中...</div>`;
+    await Promise.all([loadImages(), loadConfig(true), state.keywords ? null : loadKeywordsSilently().catch(() => {})]);
+    renderSeason();
+  }
+
+  function renderSeason(message = '', kind = '') {
+    const cfg = getCfg();
+    const years = knownYears();
+    $('ic-year-datalist').innerHTML = years.map(y => `<option value="${y}"></option>`).join('');
+    const countOf = (y) => (state.keywords || []).filter(k => seasonOf(k) === y).length;
+    const current = Number.isInteger(cfg.season) ? cfg.season : null;
+
+    const errorBox = state.configError
+      ? `<div class="ic-warn">⚠️ 年の設定を読み込めませんでした（${esc(state.configError)}）。新しい関数の追加（手順書の「段階B」）が済んでいるか確認してください。</div>` : '';
+
+    const firstTime = current === null && !state.configError
+      ? `<div class="ic-warn">まだ年の設定がありません（今は、すべてのスタンプを表示しています）。<br>
+         まず <strong>${cfg.legacySeason}年</strong> に切り替えて、設定を始めてください。これまでのスタンプには年が付いていないので、${cfg.legacySeason}年のものとして扱います。<strong>見た目は変わりません。</strong></div>` : '';
+
+    const pendingBg = state.pendingBg
+      ? `<div class="ic-warn">🖼 台紙にする画像：<strong>${esc(state.pendingBg)}</strong><br>何年の台紙にしますか？
+           <div class="ic-btn-row">${years.map(y => `<button type="button" class="admin-tab-btn ic-bg-pick" data-year="${y}">${y}年</button>`).join('')}
+           <button type="button" class="admin-tab-btn" id="ic-bg-pick-cancel">やめる</button></div></div>` : '';
+
+    $('ic-season-body').innerHTML = `
+      ${pendingBg}
+      ${errorBox}
+      <div class="admin-panel ic-box">
+        <div class="ic-title">いま表示している年：
+          <span class="ic-current-year">${current === null ? '未設定' : current + '年'}</span></div>
+        ${firstTime}
+        <label class="field-label">表示する年を切り替える</label>
+        <div class="ic-btn-row" style="margin-top:0;">
+          <input type="number" id="ic-season-current" list="ic-year-datalist" min="2000" max="2100" step="1"
+                 value="${current === null ? cfg.legacySeason : current}" style="width:110px;">
+          <button type="button" id="ic-season-switch" class="btn-cta">この年に切り替える</button>
+        </div>
+        <div id="ic-season-status" class="ic-status"></div>
+      </div>
+
+      <div class="admin-panel ic-box">
+        <div class="ic-title">年ごとの台紙とスタンプ</div>
+        <div class="ic-hint">新しい年の準備の流れ：<br>
+          ①「🖼 画像」で台紙の画像をアップロード → ②下の年の欄で、その年の台紙として登録 →
+          ③「📍 スタンプ配置」で、その年のスタンプを作る（年を指定／IDは別名） → ④準備ができたら上で切り替え</div>
+        ${years.map(y => {
+          const bg = (cfg.backgrounds || {})[String(y)] || '';
+          return `
+          <div class="ic-year-row" data-year="${y}">
+            <div class="ic-year-head"><strong>${y}年</strong>
+              ${y === current ? '<span class="ic-badge ic-badge-on">表示中</span>' : ''}
+              <span class="ic-muted">スタンプ設定 ${countOf(y)}件</span></div>
+            <div class="ic-year-bg">
+              ${bg ? `<img class="ic-year-thumb" loading="lazy" src="${esc(resolveImg(bg))}" alt="">` : '<div class="ic-year-thumb ic-year-nothumb">台紙なし</div>'}
+              <div class="ic-year-bg-form">
+                <input type="text" class="ic-bg-input" list="ic-img-datalist" autocomplete="off" value="${esc(bg)}"
+                       placeholder="${y === cfg.legacySeason ? '例: images/card_background.png' : '台紙の画像（例: images/cards/card_' + y + '.png）'}">
+                <button type="button" class="admin-tab-btn ic-bg-save">台紙を保存</button>
+                <div class="ic-hint">新しい台紙は、ここで選ぶと<strong>アップロードして、そのままこの年の台紙に登録</strong>します：</div>
+                <input type="file" class="ic-bg-file" accept="image/png,image/jpeg,image/gif,image/webp">
+              </div>
+            </div>
+          </div>`;
+        }).join('')}
+        <div class="ic-btn-row">
+          <input type="number" id="ic-year-add-input" min="2000" max="2100" step="1" placeholder="年を追加（例: 2028）" style="width:170px;">
+          <button type="button" id="ic-year-add" class="admin-tab-btn">年を追加</button>
+        </div>
+      </div>`;
+    setStatus($('ic-season-status'), message, kind);
+  }
+
+  async function switchSeason() {
+    const statusEl = $('ic-season-status');
+    const year = Number($('ic-season-current').value);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      setStatus(statusEl, '年は2000〜2100の整数で入力してください', 'error');
+      return;
+    }
+    const cfg = getCfg();
+    const count = (state.keywords || []).filter(k => seasonOf(k) === year).length;
+    const hasBg = !!(cfg.backgrounds || {})[String(year)];
+    const lines = [
+      `表示する年を ${year}年 に切り替えます。`,
+      `・マイページには ${year}年のスタンプと台紙だけが表示されます`,
+      `・ポイントはそのまま持ち越されます`,
+      `・${year}年のスタンプ設定：${count}件 ／ 台紙：${hasBg ? '登録済み' : '未登録（今の台紙のまま）'}`
+    ];
+    if (count === 0) lines.push('⚠️ この年のスタンプ設定がまだありません。台紙は空になります。');
+    if (!hasBg && year !== cfg.legacySeason) lines.push('⚠️ この年の台紙が未登録です。');
+    lines.push('よろしいですか？');
+    if (!(await showConfirmModal(lines.join('\n')))) return;
+
+    await withBusy($('ic-season-switch'), '切り替え中...', async () => {
+      try {
+        await call('adminSetCardConfig', { season: year });
+        await loadConfig(true);
+        renderSeason(`✅ ${year}年に切り替えました。マイページを開き直すと反映されます`, 'ok');
+      } catch (err) {
+        console.error('adminSetCardConfig error:', err);
+        setStatus(statusEl, '❌ ' + errMsg(err), 'error');
+      }
+    });
+  }
+
+  async function saveBackground(row, btn) {
+    const year = Number(row.dataset.year);
+    const path = row.querySelector('.ic-bg-input').value.trim();
+    const statusEl = $('ic-season-status');
+    await withBusy(btn, '保存中...', async () => {
+      try {
+        await call('adminSetCardConfig', { backgrounds: { [year]: path } });
+        await loadConfig(true);
+        renderSeason(path ? `✅ ${year}年の台紙を保存しました` : `✅ ${year}年の台紙の登録を解除しました`, 'ok');
+      } catch (err) {
+        console.error('adminSetCardConfig error:', err);
+        setStatus(statusEl, '❌ ' + errMsg(err), 'error');
+      }
+    });
+  }
+
+  async function uploadBackground(row, file) {
+    const year = Number(row.dataset.year);
+    const statusEl = $('ic-season-status');
+    setStatus(statusEl, `⏳ ${file.name} をアップロード中...`);
+    try {
+      const path = await uploadOne(file, 'cards', false);
+      await call('adminSetCardConfig', { backgrounds: { [year]: path } });
+      await Promise.all([loadConfig(true), loadImages(true)]);
+      renderSeason(`✅ アップロードして、${year}年の台紙に登録しました（${path}）`, 'ok');
+    } catch (err) {
+      console.error('uploadBackground error:', err);
+      setStatus(statusEl, '❌ ' + errMsg(err), 'error');
+    }
+  }
+
+  async function pickBackground(year) {
+    const path = state.pendingBg;
+    if (!path) return;
+    try {
+      await call('adminSetCardConfig', { backgrounds: { [year]: path } });
+      state.pendingBg = null;
+      await Promise.all([loadConfig(true), loadImages(true)]);
+      renderSeason(`✅ ${path} を ${year}年の台紙に登録しました`, 'ok');
+    } catch (err) {
+      console.error('adminSetCardConfig error:', err);
+      setStatus($('ic-season-status'), '❌ ' + errMsg(err), 'error');
+    }
   }
 
   // ---------- 画像 ----------
@@ -215,7 +453,12 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
   function renderImages() {
     const q = $('ic-img-filter').value.trim().toLowerCase();
     const all = state.images || [];
-    const list = all.filter(i => !q || i.path.toLowerCase().includes(q));
+    const unused = all.filter(i => i.usedCount === 0);
+    const onlyUnused = !!state.onlyUnused;
+    $('ic-unused-banner').innerHTML = unused.length
+      ? `<div class="ic-warn">⚠ どこにも登録されていない画像が <strong>${unused.length}枚</strong> あります（登録し忘れの可能性）。
+           <label class="admin-checkbox-label"><input type="checkbox" id="ic-only-unused" ${onlyUnused ? 'checked' : ''}> 未使用だけ表示</label></div>` : '';
+    const list = all.filter(i => (!q || i.path.toLowerCase().includes(q)) && (!onlyUnused || i.usedCount === 0));
     $('ic-img-count').textContent = `（${list.length} / ${all.length}枚）`;
 
     if (list.length === 0) {
@@ -239,6 +482,13 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
               <img loading="lazy" src="${esc(storageUrl(i.path) + '&t=' + encodeURIComponent(i.updated || ''))}" alt="">
               <div class="ic-tile-name" title="${esc(i.path)}">${esc(i.path.split('/').pop())}</div>
               <div class="ic-muted">${fmtSize(i.size)}</div>
+              ${i.usedCount === 0 ? '<div class="ic-badge ic-badge-warn">⚠ 未使用</div>'
+                : (i.usedCount > 0 ? `<div class="ic-badge ic-badge-on" title="${esc((i.usedBy || []).join('、'))}">使用中 ${i.usedCount}</div>` : '')}
+              <div class="ic-tile-btns">
+                <button type="button" class="ic-use" data-act="stamp" data-path="${esc(i.path)}">📍</button>
+                <button type="button" class="ic-use" data-act="bg" data-path="${esc(i.path)}">🖼</button>
+                <button type="button" class="ic-use" data-act="gift" data-path="${esc(i.path)}">🎁</button>
+              </div>
               <button type="button" class="ic-del-img" data-path="${esc(i.path)}">削除</button>
             </div>
           `).join('')}
@@ -251,6 +501,20 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     return String(s || '').trim().replace(/[^A-Za-z0-9_-]/g, '_');
   }
 
+  // 1枚アップロードして、保存されたパスを返す（失敗したら Error を投げる）
+  async function uploadOne(file, folderRaw, overwrite) {
+    const m = file.name.match(/^(.*)\.(png|jpe?g|gif|webp)$/i);
+    if (!m) throw new Error('対応していない形式です（png・jpg・gif・webp）');
+    if (file.size > MAX_BYTES) throw new Error('5MBを超えています');
+    const base = sanitizeSegment(m[1]).replace(/^_+$/, '') || '';
+    if (!base) throw new Error('ファイル名を半角英数字に変更してから選び直してください');
+    const folder = sanitizeSegment(folderRaw);
+    const path = `images/${folder ? folder + '/' : ''}${base}.${m[2].toLowerCase()}`;
+    const dataUrl = await readAsDataUrl(file);
+    const result = await call('adminUploadImage', { path, dataBase64: dataUrl.split(',')[1], overwrite: !!overwrite });
+    return result.path || path;
+  }
+
   async function uploadSelected() {
     const files = Array.from($('ic-up-files').files || []);
     const statusEl = $('ic-up-status');
@@ -258,46 +522,93 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       setStatus(statusEl, '画像ファイルを選んでください', 'error');
       return;
     }
-    const folder = sanitizeSegment($('ic-up-folder').value);
+    const folder = $('ic-up-folder').value;
     const overwrite = $('ic-up-overwrite').checked;
     const lines = [];
-    let okCount = 0;
+    const uploaded = [];
 
     for (const file of files) {
-      const m = file.name.match(/^(.*)\.(png|jpe?g|gif|webp)$/i);
-      if (!m) {
-        lines.push(`❌ ${file.name}：対応していない形式です`);
-        continue;
-      }
-      if (file.size > MAX_BYTES) {
-        lines.push(`❌ ${file.name}：5MBを超えています`);
-        continue;
-      }
-      const base = sanitizeSegment(m[1]).replace(/^_+$/, '') || '';
-      if (!base) {
-        lines.push(`❌ ${file.name}：ファイル名を半角英数字に変更してから選び直してください`);
-        continue;
-      }
-      const path = `images/${folder ? folder + '/' : ''}${base}.${m[2].toLowerCase()}`;
-      setStatus(statusEl, lines.concat([`⏳ ${path} をアップロード中...`]).join('\n'));
-
+      setStatus(statusEl, lines.concat([`⏳ ${file.name} をアップロード中...`]).join('\n'));
       try {
-        const dataUrl = await readAsDataUrl(file);
-        const dataBase64 = dataUrl.split(',')[1];
-        const result = await call('adminUploadImage', { path, dataBase64, overwrite });
-        lines.push(`✅ ${result.path}${result.overwritten ? '（上書き）' : ''}`);
-        okCount++;
+        const path = await uploadOne(file, folder, overwrite);
+        lines.push(`✅ ${path}`);
+        uploaded.push(path);
       } catch (err) {
         console.error('adminUploadImage error:', err);
-        lines.push(`❌ ${path}：${errMsg(err)}`);
+        lines.push(`❌ ${file.name}：${errMsg(err)}`);
       }
     }
 
-    setStatus(statusEl, lines.join('\n'), okCount === files.length ? 'ok' : 'error');
-    if (okCount > 0) {
+    setStatus(statusEl, lines.join('\n'), uploaded.length === files.length ? 'ok' : 'error');
+    if (uploaded.length > 0) {
       $('ic-up-files').value = '';
       await loadImages(true);
+      renderAfterUpload(uploaded);
     }
+  }
+
+  // アップロード直後：そのまま使い道を選べるようにする（登録し忘れ防止）
+  function renderAfterUpload(paths) {
+    $('ic-up-after').innerHTML = `
+      <div class="ic-after">
+        <div class="ic-title">⚠ まだ登録していません。この画像を何に使いますか？</div>
+        ${paths.map(p => `
+          <div class="ic-after-row" data-path="${esc(p)}">
+            <img src="${esc(resolveImg(p) + '&t=' + Date.now())}" alt="">
+            <div class="ic-after-main">
+              <div class="ic-tile-name" title="${esc(p)}">${esc(p)}</div>
+              <div class="ic-btn-row" style="margin-top:4px;">
+                <button type="button" class="admin-tab-btn ic-use" data-act="stamp" data-path="${esc(p)}">📍 スタンプにする</button>
+                <button type="button" class="admin-tab-btn ic-use" data-act="bg" data-path="${esc(p)}">🖼 台紙にする</button>
+                <button type="button" class="admin-tab-btn ic-use" data-act="gift" data-path="${esc(p)}">🎁 ユーザーに贈る</button>
+              </div>
+            </div>
+          </div>`).join('')}
+        <div class="ic-hint">使い道が決まっていなければ、そのままで大丈夫です（「⚠ 未使用」の印が付いたままになります）。</div>
+      </div>`;
+  }
+
+  // 画像の使い道を選んだとき：次の画面へ、画像を持ち越して移る
+  async function useImage(path, act) {
+    if (act === 'stamp') {
+      showSub('stamps');
+      await loadKeywords();
+      openEditor(null);
+      inImg.value = path;
+      updatePreview();
+    } else if (act === 'bg') {
+      state.pendingBg = path;
+      showSub('season');
+    } else if (act === 'gift') {
+      state.pendingGift = path;
+      showSub('users');
+      renderGiftPending();
+    }
+  }
+
+  function renderGiftPending() {
+    $('ic-gift-pending').innerHTML = state.pendingGift
+      ? `<div class="ic-warn">🎁 贈る画像：<strong>${esc(state.pendingGift)}</strong><br>下でユーザーを選んで「表示する」→「追加する」を押してください。
+         <button type="button" class="admin-tab-btn" id="ic-gift-cancel">やめる</button></div>` : '';
+  }
+
+  async function runImageCheck(btn) {
+    const out = $('ic-check-result');
+    await withBusy(btn, 'チェック中...', async () => {
+      try {
+        const r = await call('adminCheckImages');
+        if (r.missing.length === 0) {
+          out.innerHTML = `<div class="ic-ok">✅ すべて見つかりました（${r.checked}件の画像を確認）。「？」になる画像はありません。</div>`;
+        } else {
+          out.innerHTML = `<div class="ic-warn">⚠️ ${r.missing.length}件、Firebase に見つからない画像があります（確認した画像 ${r.checked}件）。<br>
+            該当の画像をアップロードし直すか、設定側の画像を直してください。
+            <ul>${r.missing.map(m => `<li><code>${esc(m.path)}</code><br><span class="ic-muted">使用箇所：${esc(m.usedBy.join('、'))}${m.usedCount > m.usedBy.length ? ` ほか${m.usedCount - m.usedBy.length}件` : ''}</span></li>`).join('')}</ul></div>`;
+        }
+      } catch (err) {
+        console.error('adminCheckImages error:', err);
+        out.innerHTML = `<div class="ic-warn">❌ チェックに失敗しました：${esc(errMsg(err))}<br>新しい関数の追加（手順書）が済んでいるか確認してください。</div>`;
+      }
+    });
   }
 
   async function deleteImage(path) {
@@ -326,7 +637,7 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
 
   // ---------- スタンプ配置 ----------
   async function loadKeywords(force = false) {
-    await loadImages();
+    await Promise.all([loadImages(), loadConfig()]);
     if (state.keywords && !force) {
       renderKeywords();
       return;
@@ -349,7 +660,15 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
 
   function renderKeywords() {
     const q = $('ic-stamp-filter').value.trim().toLowerCase();
-    const list = (state.keywords || []).filter(k => !q || k.id.toLowerCase().includes(q) || k.img.toLowerCase().includes(q));
+    const cfg = getCfg();
+    const sel = $('ic-stamp-season');
+    sel.innerHTML = `<option value="all">すべての年のスタンプ</option>` + knownYears().map(y =>
+      `<option value="${y}"${String(y) === state.seasonFilter ? ' selected' : ''}>${y}年のスタンプ${cfg.season === y ? '（表示中）' : ''}</option>`).join('');
+    if (![...sel.options].some(o => o.value === state.seasonFilter)) state.seasonFilter = 'all';
+    sel.value = state.seasonFilter;
+    const list = (state.keywords || []).filter(k =>
+      (!q || k.id.toLowerCase().includes(q) || k.img.toLowerCase().includes(q)) &&
+      (state.seasonFilter === 'all' || seasonOf(k) === Number(state.seasonFilter)));
     if (list.length === 0) {
       $('ic-stamp-list').innerHTML = `<div class="note-text" style="text-align:center;padding:16px;">該当する設定がありません</div>`;
       return;
@@ -358,7 +677,7 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       <div class="ic-kw-row" data-id="${esc(k.id)}">
         <img loading="lazy" class="ic-kw-thumb" src="${esc(resolveImg(k.img))}" alt="">
         <div class="ic-kw-info">
-          <div class="ic-kw-id">${esc(k.id)}</div>
+          <div class="ic-kw-id">${esc(k.id)} <span class="ic-badge${cfg.season === seasonOf(k) ? ' ic-badge-on' : ''}">${seasonOf(k)}年</span></div>
           <div class="ic-muted">${esc(k.img || '画像未設定')}</div>
           <div class="ic-muted">横${pct(k.x)} ／ 縦${pct(k.y)} ／ 大きさ${pct(k.widthPercent)}</div>
         </div>
@@ -376,8 +695,19 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
   const inX = $('ic-ed-x');
   const inY = $('ic-ed-y');
   const inActual = $('ic-ed-actual');
+  const inSeason = $('ic-ed-season');
+
+  // 台紙の画像：その年の台紙が登録されていればそれ、なければ従来の台紙
+  function updateEditorBackground() {
+    const bgEl = preview.querySelector('.ic-card-bg');
+    const bgPath = (getCfg().backgrounds || {})[String(Number(inSeason.value))] || CARD_BG;
+    if (bgEl.dataset.path === bgPath) return;
+    bgEl.dataset.path = bgPath;
+    bgEl.src = resolveImg(bgPath);
+  }
 
   function updatePreview() {
+    updateEditorBackground();
     const x = clamp(Number(inX.value) || 0, 0, 100);
     const y = clamp(Number(inY.value) || 0, 0, 100);
     const w = Number(inW.value) || 15;
@@ -410,6 +740,9 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     inX.value = kw && kw.x != null ? Math.round(kw.x * 1000) / 10 : 50;
     inY.value = kw && kw.y != null ? Math.round(kw.y * 1000) / 10 : 50;
     inActual.value = kw ? kw.actualFieldName : '';
+    const defaultSeason = state.seasonFilter !== 'all' ? Number(state.seasonFilter)
+      : (Number.isInteger(getCfg().season) ? getCfg().season : new Date().getFullYear());
+    inSeason.value = kw ? seasonOf(kw) : defaultSeason;
     $('ic-ed-delete').style.display = isNew ? 'none' : '';
     setStatus($('ic-ed-status'), '');
     stampImg.dataset.src = '';
@@ -447,7 +780,7 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
   preview.addEventListener('pointerup', stopDrag);
   preview.addEventListener('pointercancel', stopDrag);
 
-  [inW, inX, inY, inImg].forEach(el => el.addEventListener('input', updatePreview));
+  [inW, inX, inY, inImg, inSeason].forEach(el => el.addEventListener('input', updatePreview));
 
   async function saveKeyword() {
     const statusEl = $('ic-ed-status');
@@ -455,6 +788,15 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     const img = inImg.value.trim();
     if (!keywordId) { setStatus(statusEl, '合言葉（ID）を入力してください', 'error'); return; }
     if (!img) { setStatus(statusEl, '画像を選んでください', 'error'); return; }
+    const season = Number(inSeason.value);
+    if (!Number.isInteger(season) || season < 2000 || season > 2100) {
+      setStatus(statusEl, '何年のスタンプかを、2000〜2100の整数で入力してください', 'error');
+      return;
+    }
+    if (state.editing.isNew && season !== getCfg().legacySeason && !keywordId.includes(String(season))) {
+      const go = await showConfirmModal(`合言葉（ID）に「${season}」が入っていません。\n昔のスタンプと同じIDだと、押したことがある人は「すでに押した」扱いになります。\nこのまま保存しますか？`);
+      if (!go) return;
+    }
     if (state.images && !state.images.some(i => i.path === img)) {
       const go = await showConfirmModal('この画像はまだアップロードされていません。このまま保存しますか？');
       if (!go) return;
@@ -472,7 +814,8 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
           x: Number(inX.value) / 100,
           y: Number(inY.value) / 100,
           widthPercent: Number(inW.value) / 100,
-          actualFieldName: inActual.value.trim()
+          actualFieldName: inActual.value.trim(),
+          season
         });
         await loadKeywordsSilently();
         setStatus(statusEl, '✅ 保存しました', 'ok');
@@ -524,6 +867,12 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
 
   let currentUser = '';
 
+  // そのユーザーの既存アイコンから、保存先フォルダの見当をつける
+  function guessFolder(images) {
+    const first = (images || []).find(p => p.split('/').length > 2);
+    return first ? first.split('/')[1] : '';
+  }
+
   function renderUserImages(images, message = '', kind = '') {
     $('ic-user-detail').innerHTML = `
       <div class="admin-panel ic-box">
@@ -539,6 +888,11 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
         <label class="field-label" style="margin-top:12px;">アイコンを追加（登録済みの画像から選択）</label>
         <input type="text" id="ic-user-add-input" list="ic-img-datalist" autocomplete="off" placeholder="例: images/akkii/souki_01.png">
         <button type="button" id="ic-user-add-btn" class="btn-cta" style="margin-top:8px;">追加する</button>
+        <div class="ic-inline-up">
+          <div class="ic-hint"><strong>新しい画像をアップロードして、そのまま贈る</strong>こともできます：</div>
+          <input type="text" id="ic-user-up-folder" list="ic-folder-list" autocomplete="off" placeholder="保存先フォルダ（例: akkii）" value="${esc(guessFolder(images))}">
+          <input type="file" id="ic-user-up-file" accept="image/png,image/jpeg,image/gif,image/webp" style="margin-top:6px;">
+        </div>
         <div id="ic-user-status" class="ic-status"></div>
       </div>
     `;
@@ -554,6 +908,7 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
         const result = await call('adminGetUserImages', { nickname });
         currentUser = nickname;
         renderUserImages(result.images);
+        if (state.pendingGift) $('ic-user-add-input').value = state.pendingGift;
       } catch (err) {
         console.error('adminGetUserImages error:', err);
         $('ic-user-detail').innerHTML = `<div class="note-text" style="text-align:center;padding:16px;color:#d32f2f;">${esc(errMsg(err))}</div>`;
@@ -561,10 +916,27 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     });
   }
 
+  async function uploadAndGive(file) {
+    const st = $('ic-user-status');
+    if (!currentUser) return;
+    setStatus(st, `⏳ ${file.name} をアップロード中...`);
+    try {
+      const path = await uploadOne(file, $('ic-user-up-folder').value, false);
+      const result = await call('adminSetUserImage', { nickname: currentUser, path, action: 'add' });
+      loadImages(true);
+      renderUserImages(result.images, `✅ アップロードして、${currentUser} さんに贈りました（${path}）`, 'ok');
+    } catch (err) {
+      console.error('uploadAndGive error:', err);
+      setStatus(st, '❌ ' + errMsg(err), 'error');
+    }
+  }
+
   async function changeUserImage(action, path) {
     const st = $('ic-user-status');
     try {
       const result = await call('adminSetUserImage', { nickname: currentUser, path, action });
+      if (action === 'add' && state.pendingGift === path) { state.pendingGift = null; renderGiftPending(); }
+      loadImages(true);
       renderUserImages(result.images, action === 'add' ? '✅ 追加しました' : '✅ 外しました', 'ok');
     } catch (err) {
       console.error('adminSetUserImage error:', err);
@@ -572,9 +944,145 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     }
   }
 
+  // ---------- ユーザー確認・pt ----------
+  let chk = null; // { nickname, data }
+
+  function renderCheck(message = '', kind = '') {
+    if (!chk) { $('ic-chk-detail').innerHTML = ''; return; }
+    const { nickname, data } = chk;
+    const cfg = getCfg();
+    const configured = Number.isInteger(cfg.season);
+    const kwById = Object.fromEntries((state.keywords || []).map(k => [k.id, k]));
+    const bgPath = (configured && (cfg.backgrounds || {})[String(cfg.season)]) || CARD_BG;
+
+    const shown = [], hiddenOtherYear = [], noConfig = [], missingImg = [];
+    data.flags.forEach(f => {
+      const kw = kwById[f];
+      if (!kw) { noConfig.push(f); return; }
+      if (configured && seasonOf(kw) !== cfg.season) { hiddenOtherYear.push(f); return; }
+      const st = data.stampStatus[f];
+      if (st && st.exists === false) { missingImg.push({ id: f, path: st.path }); return; }
+      shown.push(kw);
+    });
+    const brokenIcons = data.icons.filter(i => !i.exists);
+    const problems = missingImg.length + brokenIcons.length;
+    const pt = data.points;
+    const fmt = (n) => Number(n).toLocaleString('ja-JP');
+
+    $('ic-chk-detail').innerHTML = `
+      <div class="admin-panel ic-box">
+        <div class="ic-title">${esc(nickname)} さんのマイページ
+          <span class="ic-muted">（表示する年：${configured ? cfg.season + '年' : '未設定＝すべて表示'}）</span></div>
+        ${problems ? `<div class="ic-warn">⚠️ 画像が見つからないものが${problems}件あります（マイページで「？」や空白になります）。下の赤字を確認してください。</div>`
+                   : '<div class="ic-ok">✅ 表示できない画像はありません。</div>'}
+
+        <div class="ic-preview ic-preview-ro">
+          <img class="ic-card-bg" src="${esc(resolveImg(bgPath))}" alt="台紙">
+          ${shown.map(kw => `<img class="ic-stamp" alt="" src="${esc(resolveImg(kw.img))}"
+              style="left:${Number(kw.x) * 100}%;top:${Number(kw.y) * 100}%;width:${Number(kw.widthPercent) * 100}%">`).join('')}
+        </div>
+        <div class="ic-hint">台紙に出るスタンプ：${shown.length}個</div>
+        ${hiddenOtherYear.length ? `<div class="ic-hint">他の年のため台紙に出ないスタンプ（ポイントには入っています）：${esc(hiddenOtherYear.join('、'))}</div>` : ''}
+        ${noConfig.length ? `<div class="ic-hint">スタンプ設定が無い記録（台紙には出ません）：${esc(noConfig.join('、'))}</div>` : ''}
+        ${missingImg.length ? `<div class="ic-bad">❌ スタンプの画像が見つかりません：${missingImg.map(m => `${esc(m.id)}（${esc(m.path || '')}）`).join('、')}</div>` : ''}
+      </div>
+
+      <div class="admin-panel ic-box">
+        <div class="ic-title">ポイント</div>
+        <div class="ic-pt-list">
+          <div>メンバーシップpt：${fmt(pt.membershipPoint)}</div>
+          <div>スタンプpt：${fmt(pt.stampPoint)}</div>
+          <div><strong>カラシン推しpt：<span id="ic-pt-colorsing">${fmt(pt.colorsingPoint)}</span></strong></div>
+          <div>消費したpt：${fmt(pt.spentPoint)}</div>
+          <div>総合計pt：<strong id="ic-pt-total">${fmt(pt.totalPoint)}</strong></div>
+        </div>
+        <div class="ic-hint">カラシン推しptを増減します（他のポイントは変わりません）。</div>
+        <div class="ic-btn-row" style="margin-top:6px;">
+          <input type="number" id="ic-pt-amount" min="1" step="1" placeholder="数（例: 100）" style="width:130px;">
+          <input type="text" id="ic-pt-reason" placeholder="理由メモ（任意）" autocomplete="off" style="flex:1;min-width:140px;">
+        </div>
+        <div class="ic-btn-row">
+          <button type="button" class="btn-cta ic-pt-btn" data-mode="add">＋ 増やす</button>
+          <button type="button" class="admin-tab-btn ic-pt-btn" data-mode="sub">− 減らす</button>
+          <button type="button" class="admin-tab-btn ic-pt-btn" data-mode="set">この数にする</button>
+        </div>
+        <div id="ic-pt-status" class="ic-status"></div>
+      </div>
+
+      <div class="admin-panel ic-box">
+        <div class="ic-title">アイコン置き場 <span class="ic-muted">（${data.icons.length}枚）</span></div>
+        ${data.icons.length === 0 ? '<div class="note-text">アイコンはありません</div>'
+          : `<div class="ic-tiles">${data.icons.map(i => `
+              <div class="ic-tile ${i.exists ? '' : 'ic-tile-bad'}">
+                <img src="${esc(resolveImg(i.path))}" alt="">
+                <div class="ic-tile-name" title="${esc(i.path)}">${esc(i.path.split('/').pop())}</div>
+                ${i.exists ? '' : '<div class="ic-bad">❌ 見つかりません</div>'}
+              </div>`).join('')}</div>`}
+        <div class="ic-hint">アイコンの追加・削除は「🎁 ユーザーのアイコン」で行います。</div>
+      </div>`;
+    setStatus($('ic-pt-status'), message, kind);
+  }
+
+  async function showCheck() {
+    const nickname = $('ic-chk-input').value.trim();
+    if (!nickname) return;
+    await withBusy($('ic-chk-load'), '確認中...', async () => {
+      try {
+        await Promise.all([loadKeywords(), loadConfig()]);
+        const data = await call('adminGetUserPreview', { nickname });
+        chk = { nickname, data };
+        renderCheck();
+      } catch (err) {
+        console.error('adminGetUserPreview error:', err);
+        chk = null;
+        $('ic-chk-detail').innerHTML = `<div class="note-text" style="text-align:center;padding:16px;color:#d32f2f;">${esc(errMsg(err))}</div>`;
+      }
+    });
+  }
+
+  async function adjustPoint(mode, btn) {
+    if (!chk) return;
+    const statusEl = $('ic-pt-status');
+    const amount = Number($('ic-pt-amount').value);
+    const reason = $('ic-pt-reason').value.trim();
+    if ($('ic-pt-amount').value === '' || !Number.isInteger(amount) || amount < (mode === 'set' ? 0 : 1)) {
+      setStatus(statusEl, mode === 'set' ? '0以上の整数を入力してください' : '1以上の整数を入力してください', 'error');
+      return;
+    }
+    const before = chk.data.points.colorsingPoint;
+    const after = mode === 'add' ? before + amount : mode === 'sub' ? before - amount : amount;
+    if (after < 0) { setStatus(statusEl, `0未満になるため減らせません（現在 ${before}pt）`, 'error'); return; }
+    const ok = await showConfirmModal(`${chk.nickname} さんのカラシン推しptを変更します。\n\n${before.toLocaleString('ja-JP')}pt → ${after.toLocaleString('ja-JP')}pt（${after - before >= 0 ? '+' : ''}${(after - before).toLocaleString('ja-JP')}）\n\nよろしいですか？`);
+    if (!ok) return;
+    await withBusy(btn, '変更中...', async () => {
+      try {
+        const payload = { nickname: chk.nickname, reason };
+        if (mode === 'set') payload.setTo = amount; else payload.delta = mode === 'add' ? amount : -amount;
+        const r = await call('adminAdjustColorsingPoint', payload);
+        const p = chk.data.points;
+        p.totalPoint += r.after - p.colorsingPoint;
+        p.colorsingPoint = r.after;
+        renderCheck(`✅ カラシン推しptを ${r.before.toLocaleString('ja-JP')} → ${r.after.toLocaleString('ja-JP')} に変更しました`, 'ok');
+        if (state.users) { const u = state.users.find(x => x.nickname === chk.nickname); if (u) u.colorsingPoint = r.after; }
+      } catch (err) {
+        console.error('adminAdjustColorsingPoint error:', err);
+        setStatus(statusEl, '❌ ' + errMsg(err), 'error');
+      }
+    });
+  }
+
   // ---------- イベント ----------
   root.addEventListener('click', async (e) => {
     const t = e.target;
+
+    const useBtn = t.closest('.ic-use');
+    if (useBtn) { await useImage(useBtn.dataset.path, useBtn.dataset.act); return; }
+    if (t.id === 'ic-check-btn') { await runImageCheck(t); return; }
+    if (t.id === 'ic-gift-cancel') { state.pendingGift = null; renderGiftPending(); return; }
+    if (t.id === 'ic-bg-pick-cancel') { state.pendingBg = null; renderSeason(); return; }
+    if (t.classList.contains('ic-bg-pick')) { await pickBackground(Number(t.dataset.year)); return; }
+    if (t.id === 'ic-chk-load') { await showCheck(); return; }
+    if (t.classList.contains('ic-pt-btn')) { await adjustPoint(t.dataset.mode, t); return; }
 
     const subBtn = t.closest('.ic-subnav [data-sub]');
     if (subBtn) { showSub(subBtn.dataset.sub); return; }
@@ -595,6 +1103,15 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     if (t.id === 'ic-ed-delete') { await deleteKeyword(); return; }
     if (t.id === 'ic-ed-back') { closeEditor(); return; }
 
+    if (t.id === 'ic-season-switch') { await switchSeason(); return; }
+    if (t.classList.contains('ic-bg-save')) { await saveBackground(t.closest('.ic-year-row'), t); return; }
+    if (t.id === 'ic-year-add') {
+      const y = Number($('ic-year-add-input').value);
+      if (Number.isInteger(y) && y >= 2000 && y <= 2100) { state.extraYears.push(y); renderSeason(`${y}年を追加しました`, 'ok'); }
+      else setStatus($('ic-season-status'), '年は2000〜2100の整数で入力してください', 'error');
+      return;
+    }
+
     if (t.id === 'ic-user-load') { await showUser(); return; }
     if (t.classList.contains('ic-user-remove')) {
       const ok = await showConfirmModal(`${currentUser} さんから「${t.dataset.path}」を外します。よろしいですか？`);
@@ -608,8 +1125,39 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     }
   });
 
+  root.addEventListener('change', async (e) => {
+    const t = e.target;
+    if (t.id === 'ic-only-unused') { state.onlyUnused = t.checked; renderImages(); return; }
+    if (t.classList.contains('ic-bg-file') && t.files[0]) {
+      const f = t.files[0]; t.value = '';
+      await uploadBackground(t.closest('.ic-year-row'), f);
+      return;
+    }
+    if (t.id === 'ic-user-up-file' && t.files[0]) {
+      const f = t.files[0]; t.value = '';
+      await uploadAndGive(f);
+      return;
+    }
+    if (t.id === 'ic-ed-up-file' && t.files[0]) {
+      const f = t.files[0]; t.value = '';
+      const st = $('ic-ed-up-status');
+      setStatus(st, `⏳ ${f.name} をアップロード中...`);
+      try {
+        const path = await uploadOne(f, $('ic-ed-up-folder').value, false);
+        inImg.value = path;
+        updatePreview();
+        setStatus(st, `✅ アップロードして、画像欄に入れました（${path}）。位置を決めて「保存」を押してください`, 'ok');
+        loadImages(true);
+      } catch (err) {
+        console.error('upload in editor error:', err);
+        setStatus(st, '❌ ' + errMsg(err), 'error');
+      }
+    }
+  });
+  $('ic-chk-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') showCheck(); });
   $('ic-img-filter').addEventListener('input', renderImages);
   $('ic-stamp-filter').addEventListener('input', renderKeywords);
+  $('ic-stamp-season').addEventListener('change', (e) => { state.seasonFilter = e.target.value; renderKeywords(); });
   $('ic-user-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') showUser(); });
 
   return {

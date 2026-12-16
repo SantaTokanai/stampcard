@@ -43,3 +43,32 @@
 
 /* iPhoneで入力欄をタップしたときの自動拡大を防ぐ（文字サイズが16px未満だと拡大される） */
 input[type="text"], input[type="password"], input[type="number"], input[type="search"], input:not([type]), select, textarea { font-size: 16px !important; }
+
+/* ---- 年の切り替え ---- */
+.ic-badge { display: inline-block; font-size: 0.75em; font-weight: 400; padding: 1px 8px; border-radius: 10px; background: #eee; color: #555; vertical-align: middle; }
+.ic-badge-on { background: #dff3e4; color: #1f6b34; }
+.ic-current-year { font-size: 1.2em; color: #1f6b34; }
+.ic-warn { background: #fff7e0; border: 1px solid #f0d98a; border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 0.9em; line-height: 1.7; }
+.ic-hint { font-size: 0.85em; color: #666; line-height: 1.7; margin: 6px 0; }
+.ic-year-row { border: 1px solid #ddd; border-radius: 8px; padding: 10px; margin-top: 10px; background: #fff; }
+.ic-year-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.ic-year-bg { display: flex; gap: 10px; align-items: flex-start; }
+.ic-year-thumb { width: 72px; height: 54px; object-fit: contain; background: #f4f4f4; border-radius: 4px; flex: none; }
+.ic-year-nothumb { display: flex; align-items: center; justify-content: center; font-size: 0.7em; color: #999; }
+.ic-year-bg-form { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+
+/* ---- 画像の使い道・ユーザー確認 ---- */
+.ic-badge-warn { background: #ffe3e0; color: #b3261e; font-weight: 700; margin-top: 2px; }
+.ic-tile-btns { display: flex; gap: 3px; justify-content: center; margin-top: 4px; }
+.ic-tile-btns button { font-size: 0.9em; padding: 2px 6px; cursor: pointer; }
+.ic-after { background: #fff7e0; border: 1px solid #f0d98a; border-radius: 8px; padding: 10px 12px; margin-top: 12px; }
+.ic-after-row { display: flex; gap: 10px; align-items: flex-start; margin-top: 8px; }
+.ic-after-row img { width: 56px; height: 56px; object-fit: contain; background: #f4f4f4; border-radius: 4px; flex: none; }
+.ic-after-main { flex: 1; min-width: 0; }
+.ic-inline-up { border-top: 1px dashed #ccc; margin-top: 12px; padding-top: 8px; }
+.ic-ok { background: #e8f6ec; border: 1px solid #b9e0c4; border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 0.9em; }
+.ic-bad { color: #b3261e; font-size: 0.85em; margin-top: 4px; word-break: break-all; }
+.ic-tile-bad { border-color: #e57373; background: #fff5f5; }
+.ic-preview-ro { cursor: default; touch-action: auto; }
+.ic-pt-list { line-height: 1.9; }
+#ic-check-result ul { margin: 6px 0 0; padding-left: 1.2em; }

@@ -136,3 +136,10 @@ input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; flex: n
 .admin-shipping-save-btn, .admin-request-done-btn, .admin-field-add-btn { background: var(--ui-accent); background-image: none; }
 .admin-tab-nav .admin-tab-btn { justify-content: flex-start; padding-top: 8px; }
 .ic-subnav .admin-tab-btn { padding: 10px 4px; font-size: 14.5px; white-space: nowrap; word-break: normal; }
+
+/* スライダー・位置の入力を押しやすく */
+input[type="range"] { width: 100%; min-height: 36px; accent-color: var(--ui-accent); }
+.ic-xy { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ic-xy .field-label { margin: 0; }
+.ic-xy input { width: 100%; margin-top: 4px; }
+.ic-picker input[type="search"], .ic-picker select { min-height: 46px; }

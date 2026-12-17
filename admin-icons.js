@@ -57,7 +57,7 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     <nav class="ic-subnav">
       <button type="button" class="admin-tab-btn admin-tab-btn-active" data-sub="images">🖼 画像</button>
       <button type="button" class="admin-tab-btn" data-sub="stamps">📍 スタンプ配置</button>
-      <button type="button" class="admin-tab-btn" data-sub="users">🎁 ユーザーのアイコン</button>
+      <button type="button" class="admin-tab-btn" data-sub="users">🎁 アイコンを贈る</button>
       <button type="button" class="admin-tab-btn" data-sub="season">📅 年の切り替え</button>
       <button type="button" class="admin-tab-btn" data-sub="check">👁 ユーザー確認・pt</button>
     </nav>
@@ -131,23 +131,31 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
         <div class="admin-panel ic-box">
           <div class="ic-title" id="ic-ed-title"></div>
 
-          <label class="field-label">合言葉（キーワードID）</label>
+          <label class="field-label">① 合言葉（ユーザーが入力する言葉）</label>
           <input type="text" id="ic-ed-id" autocomplete="off" placeholder="例: souki_07 ／ 2027年なら souki_2027_01">
 
-          <label class="field-label" style="margin-top:8px;">何年のスタンプか（台紙もこの年のものが表示されます）</label>
+          <label class="field-label" style="margin-top:12px;">② 何年のスタンプか（台紙もこの年のものが表示されます）</label>
           <input type="number" id="ic-ed-season" list="ic-year-datalist" min="2000" max="2100" step="1" placeholder="例: 2027">
           <div class="ic-hint">2027年用のIDは、2026年と<strong>別の名前</strong>にしてください（年を入れるのがおすすめ）。同じ名前だと、2026年に押した人は「すでに押した」扱いになります。</div>
 
-          <label class="field-label" style="margin-top:8px;">画像（登録済みから選択。入力して絞り込めます）</label>
-          <input type="text" id="ic-ed-img" list="ic-img-datalist" autocomplete="off" placeholder="例: images/akkii/souki_01.png">
+          <label class="field-label" style="margin-top:12px;">③ スタンプの画像（一覧からタップして選びます）</label>
+          <div class="ic-img-chosen">
+            <img id="ic-ed-thumb" class="ic-chosen-thumb" alt="" style="display:none;">
+            <div class="ic-chosen-main">
+              <input type="text" id="ic-ed-img" readonly placeholder="まだ選んでいません">
+              <button type="button" id="ic-ed-pick-toggle" class="admin-tab-btn">🖼 画像を選ぶ</button>
+            </div>
+          </div>
+          <div id="ic-ed-picker-wrap" hidden><div id="ic-ed-picker"></div></div>
           <div class="ic-inline-up">
             <div class="ic-hint"><strong>新しい画像はここでアップロードできます</strong>（選ぶと、アップロードしてこの欄に自動で入ります）</div>
-            <input type="text" id="ic-ed-up-folder" list="ic-folder-list" autocomplete="off" placeholder="保存先フォルダ（空欄なら images 直下。例: akkii）">
+            <input type="text" id="ic-ed-up-folder" list="ic-folder-list" autocomplete="off" placeholder="保存先フォルダ（例: akkii）">
             <input type="file" id="ic-ed-up-file" accept="image/png,image/jpeg,image/gif,image/webp" style="margin-top:6px;">
             <div id="ic-ed-up-status" class="ic-status"></div>
           </div>
 
-          <div class="note-text" style="margin-top:10px;">台紙をタップ（またはドラッグ）すると、スタンプの中心がその位置に移ります</div>
+          <label class="field-label" style="margin-top:14px;">④ 位置と大きさ</label>
+          <div class="note-text" style="margin-top:2px;text-align:left;">台紙をタップ（またはドラッグ）すると、スタンプの中心がその位置に移ります</div>
           <div id="ic-ed-preview" class="ic-preview">
             <img class="ic-card-bg" src="${esc(resolveImg(CARD_BG))}" alt="台紙">
             <img id="ic-ed-stamp" class="ic-stamp" alt="" style="display:none;">
@@ -161,11 +169,14 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
             <label class="field-label">縦位置（%） <input type="number" id="ic-ed-y" min="0" max="100" step="0.1"></label>
           </div>
 
-          <label class="field-label" style="margin-top:8px;">実際に保存する項目名（通常は空欄。合言葉と違う名前で記録したい場合のみ）</label>
-          <input type="text" id="ic-ed-actual" autocomplete="off" placeholder="空欄でOK">
+          <details class="ic-adv">
+            <summary>上級設定（ふだんは触りません）</summary>
+            <label class="field-label" style="margin-top:8px;">実際に保存する項目名（合言葉と違う名前で記録したい場合のみ）</label>
+            <input type="text" id="ic-ed-actual" autocomplete="off" placeholder="空欄でOK">
+          </details>
 
           <div class="ic-btn-row">
-            <button type="button" id="ic-ed-save" class="btn-cta">保存</button>
+            <button type="button" id="ic-ed-save" class="btn-cta">⑤ 保存</button>
             <button type="button" id="ic-ed-delete" class="admin-tab-btn">この設定を削除</button>
             <button type="button" id="ic-ed-back" class="admin-tab-btn">戻る</button>
           </div>
@@ -189,19 +200,48 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       <div id="ic-chk-detail"></div>
     </section>
 
-    <!-- ユーザーのアイコン -->
+    <!-- アイコンを贈る -->
     <section id="ic-sub-users" style="display:none;">
       <div class="ic-desc">
-        <strong>ユーザーに贈るアイコンの管理です。</strong>ユーザーを選ぶと、そのユーザーの「アイコン置き場」に入っている画像が出ます。
-        追加（プレゼント）と、外すことができます。
+        <strong>アイコンを、ユーザーに贈る（または外す）画面です。</strong><br>
+        ① 画像をタップで選ぶ　→　② 相手をタップで選ぶ（何人でも）　→　③ ボタンを押す。
+        1人だけに贈るときも、同じ操作です。
       </div>
-      <div id="ic-gift-pending"></div>
+
       <div class="admin-panel ic-box">
-        <label class="field-label">ユーザーを選ぶ</label>
-        <input type="text" id="ic-user-input" list="ic-user-datalist" autocomplete="off" placeholder="ニックネームを入力 または 候補から選択">
-        <button type="button" id="ic-user-load" class="btn-cta" style="margin-top:8px;">表示する</button>
+        <div class="ic-title">① 画像を選ぶ</div>
+        <div id="ic-gift-chosen"></div>
+        <div id="ic-gift-picker-wrap">
+          <div id="ic-gift-picker"></div>
+        </div>
+        <div class="ic-inline-up">
+          <div class="ic-hint"><strong>新しい画像を使うとき</strong>：アップロードすると、そのまま選ばれた状態になります。</div>
+          <input type="text" id="ic-gift-up-folder" list="ic-folder-list" autocomplete="off" placeholder="保存先フォルダ（例: akkii）">
+          <input type="file" id="ic-gift-up-file" accept="image/png,image/jpeg,image/gif,image/webp" style="margin-top:6px;">
+          <div id="ic-gift-up-status" class="ic-status"></div>
+        </div>
       </div>
-      <div id="ic-user-detail"></div>
+
+      <div class="admin-panel ic-box">
+        <div class="ic-title">② 相手を選ぶ</div>
+        <div class="ic-seg">
+          <button type="button" id="ic-gift-mode-add" class="admin-tab-btn admin-tab-btn-active">🎁 贈る</button>
+          <button type="button" id="ic-gift-mode-remove" class="admin-tab-btn">↩️ 外す</button>
+        </div>
+        <input type="search" id="ic-gift-q" placeholder="名前で絞り込み" autocomplete="off" style="margin-top:10px;">
+        <div class="ic-btn-row" style="margin-top:8px;">
+          <button type="button" id="ic-gift-all" class="admin-tab-btn">表示中の人を全員選ぶ</button>
+          <button type="button" id="ic-gift-none" class="admin-tab-btn">選択をすべて解除</button>
+        </div>
+        <div id="ic-gift-users" class="ic-user-list"></div>
+      </div>
+
+      <div class="admin-panel ic-box ic-action-box">
+        <div class="ic-title">③ 実行する</div>
+        <div id="ic-gift-summary" class="ic-hint"></div>
+        <button type="button" id="ic-gift-run" class="btn-cta" disabled>画像と相手を選んでください</button>
+        <div id="ic-gift-status" class="ic-status"></div>
+      </div>
     </section>
   `;
 
@@ -241,7 +281,7 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     $('ic-sub-check').style.display = name === 'check' ? 'block' : 'none';
     if (name === 'check') loadUsers();
     if (name === 'stamps') loadKeywords();
-    if (name === 'users') loadUsers();
+    if (name === 'users') { renderGift(); loadUsers().then(renderGift); }
     if (name === 'season') loadSeason();
   }
 
@@ -429,6 +469,12 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
 
   // ---------- 画像 ----------
   async function loadImages(force = false) {
+    // （画像一覧を読み込み直したら、ピッカーも更新する）
+    const done = await loadImagesInner(force);
+    refreshAllPickers();
+    return done;
+  }
+  async function loadImagesInner(force = false) {
     if (state.images && !force) return;
     $('ic-img-grid').innerHTML = `<div class="note-text" style="text-align:center;padding:16px;">読み込み中...</div>`;
     try {
@@ -580,16 +626,10 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       state.pendingBg = path;
       showSub('season');
     } else if (act === 'gift') {
-      state.pendingGift = path;
+      state.gift.path = path;
+      state.gift.pickerOpen = false;
       showSub('users');
-      renderGiftPending();
     }
-  }
-
-  function renderGiftPending() {
-    $('ic-gift-pending').innerHTML = state.pendingGift
-      ? `<div class="ic-warn">🎁 贈る画像：<strong>${esc(state.pendingGift)}</strong><br>下でユーザーを選んで「表示する」→「追加する」を押してください。
-         <button type="button" class="admin-tab-btn" id="ic-gift-cancel">やめる</button></div>` : '';
   }
 
   async function runImageCheck(btn) {
@@ -717,6 +757,8 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     stampImg.style.width = w + '%';
 
     const path = inImg.value.trim();
+    const thumb = $('ic-ed-thumb');
+    if (path) { thumb.src = resolveImg(path); thumb.style.display = 'block'; } else { thumb.style.display = 'none'; }
     if (path) {
       const src = resolveImg(path);
       if (stampImg.dataset.src !== src) {
@@ -749,6 +791,10 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     $('ic-stamp-list-view').style.display = 'none';
     $('ic-stamp-edit-view').style.display = 'block';
     updatePreview();
+    // 新しいスタンプなら、画像の一覧を最初から開いておく
+    const wrap = $('ic-ed-picker-wrap');
+    wrap.hidden = !isNew;
+    if (isNew) mountPicker('ed', $('ic-ed-picker'), (path) => { inImg.value = path; updatePreview(); wrap.hidden = true; }, '');
     window.scrollTo({ top: 0 });
   }
 
@@ -850,96 +896,201 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     }
   }
 
-  // ---------- ユーザーのアイコン ----------
-  async function loadUsers() {
-    await loadImages();
-    if (state.users) return;
-    try {
-      const result = await httpsCallable(functions, 'adminGetUsersList')({ adminPassword: getPassword() });
-      state.users = result.data.users || [];
-      $('ic-user-datalist').innerHTML = state.users
-        .map(u => u.nickname).sort((a, b) => a.localeCompare(b, 'ja'))
-        .map(n => `<option value="${esc(n)}"></option>`).join('');
-    } catch (err) {
-      console.error('adminGetUsersList error:', err);
-    }
-  }
+  // ---------- 画像ピッカー（サムネイルをタップして選ぶ） ----------
+  const pickers = {}; // id -> { onPick, selected, q, folder }
+  const ALL_FOLDERS = '__all';
+  const folderOf = (path) => { const parts = path.split('/'); return parts.length > 2 ? parts.slice(1, -1).join('/') : ''; };
 
-  let currentUser = '';
-
-  // そのユーザーの既存アイコンから、保存先フォルダの見当をつける
-  function guessFolder(images) {
-    const first = (images || []).find(p => p.split('/').length > 2);
-    return first ? first.split('/')[1] : '';
-  }
-
-  function renderUserImages(images, message = '', kind = '') {
-    $('ic-user-detail').innerHTML = `
-      <div class="admin-panel ic-box">
-        <div class="ic-title">${esc(currentUser)} さんのアイコン <span class="ic-muted">（${images.length}枚）</span></div>
-        ${images.length === 0
-          ? `<div class="note-text">まだアイコンがありません</div>`
-          : `<div class="ic-tiles">${images.map(p => `
-              <div class="ic-tile">
-                <img loading="lazy" src="${esc(resolveImg(p))}" alt="">
-                <div class="ic-tile-name" title="${esc(p)}">${esc(p.split('/').pop())}</div>
-                <button type="button" class="ic-user-remove" data-path="${esc(p)}">外す</button>
-              </div>`).join('')}</div>`}
-        <label class="field-label" style="margin-top:12px;">アイコンを追加（登録済みの画像から選択）</label>
-        <input type="text" id="ic-user-add-input" list="ic-img-datalist" autocomplete="off" placeholder="例: images/akkii/souki_01.png">
-        <button type="button" id="ic-user-add-btn" class="btn-cta" style="margin-top:8px;">追加する</button>
-        <div class="ic-inline-up">
-          <div class="ic-hint"><strong>新しい画像をアップロードして、そのまま贈る</strong>こともできます：</div>
-          <input type="text" id="ic-user-up-folder" list="ic-folder-list" autocomplete="off" placeholder="保存先フォルダ（例: akkii）" value="${esc(guessFolder(images))}">
-          <input type="file" id="ic-user-up-file" accept="image/png,image/jpeg,image/gif,image/webp" style="margin-top:6px;">
+  function mountPicker(id, host, onPick, selected) {
+    pickers[id] = { onPick, selected: selected || '', q: '', folder: ALL_FOLDERS };
+    host.innerHTML = `
+      <div class="ic-picker" data-picker="${id}">
+        <div class="ic-picker-bar">
+          <input type="search" class="ic-picker-q" placeholder="名前で絞り込み（例: souki）" autocomplete="off">
+          <select class="ic-picker-folder"></select>
         </div>
-        <div id="ic-user-status" class="ic-status"></div>
-      </div>
-    `;
-    const st = $('ic-user-status');
-    if (st) setStatus(st, message, kind);
+        <div class="ic-picker-count ic-hint"></div>
+        <div class="ic-picker-grid"></div>
+      </div>`;
+    refreshPicker(id);
   }
 
-  async function showUser() {
-    const nickname = $('ic-user-input').value.trim();
-    if (!nickname) return;
-    await withBusy($('ic-user-load'), '読み込み中...', async () => {
+  function refreshPicker(id) {
+    const st = pickers[id];
+    const host = root.querySelector(`.ic-picker[data-picker="${id}"]`);
+    if (!st || !host) return;
+    const all = state.images || [];
+    const folders = [...new Set(all.map(i => folderOf(i.path)))].sort();
+    host.querySelector('.ic-picker-folder').innerHTML =
+      `<option value="${ALL_FOLDERS}">すべてのフォルダ</option>` +
+      folders.map(f => `<option value="${esc(f)}">${esc(f || '（images 直下）')}</option>`).join('');
+    host.querySelector('.ic-picker-folder').value = st.folder;
+    renderPickerGrid(id);
+  }
+
+  function renderPickerGrid(id) {
+    const st = pickers[id];
+    const host = root.querySelector(`.ic-picker[data-picker="${id}"]`);
+    if (!st || !host) return;
+    const q = st.q.trim().toLowerCase();
+    const list = (state.images || []).filter(i =>
+      (st.folder === ALL_FOLDERS || folderOf(i.path) === st.folder) && (!q || i.path.toLowerCase().includes(q)));
+    host.querySelector('.ic-picker-count').textContent = state.images ? `${list.length}枚（タップで選びます）` : '読み込み中...';
+    host.querySelector('.ic-picker-grid').innerHTML = list.length === 0
+      ? '<div class="note-text" style="grid-column:1/-1;text-align:center;padding:12px;">該当する画像がありません</div>'
+      : list.map(i => `
+        <button type="button" class="ic-pick-tile${i.path === st.selected ? ' is-selected' : ''}" data-path="${esc(i.path)}" title="${esc(i.path)}">
+          <img loading="lazy" src="${esc(storageUrl(i.path) + '&t=' + encodeURIComponent(i.updated || ''))}" alt="">
+          <span class="ic-pick-name">${esc(i.path.split('/').pop())}</span>
+          ${i.path === st.selected ? '<span class="ic-pick-check">✓</span>' : ''}
+        </button>`).join('');
+  }
+  const refreshAllPickers = () => Object.keys(pickers).forEach(refreshPicker);
+
+  // ---------- ユーザー一覧 ----------
+  async function loadUsers(force = false) {
+    await loadImages();
+    if (state.users && !force) return;
+    state.usersError = '';
+    try {
+      const result = await call('adminListUsers');
+      state.users = result.users || [];
+    } catch (err) {
+      console.error('adminListUsers error:', err);
+      state.usersError = errMsg(err);
+      try {   // 名前の候補だけでも出す（古い関数）
+        const old = await httpsCallable(functions, 'adminGetUsersList')({ adminPassword: getPassword() });
+        state.users = (old.data.users || []).map(u => ({ nickname: u.nickname, images: null }));
+      } catch (e2) { console.error('adminGetUsersList error:', e2); }
+    }
+    $('ic-user-datalist').innerHTML = (state.users || [])
+      .map(u => u.nickname).sort((a, b) => a.localeCompare(b, 'ja'))
+      .map(n => `<option value="${esc(n)}"></option>`).join('');
+  }
+
+  // ---------- アイコンを贈る／外す ----------
+  state.gift = { path: '', mode: 'add', selected: new Set(), q: '', pickerOpen: true };
+  const giftHas = (u) => !!state.gift.path && Array.isArray(u.images) && u.images.includes(state.gift.path);
+
+  // その人が、いまのモードで対象になれるか（贈る：まだ持っていない人／外す：持っている人）
+  function giftEligible(u) {
+    const g = state.gift;
+    if (!g.path) return true;
+    return g.mode === 'add' ? !giftHas(u) : giftHas(u);
+  }
+
+  function renderGift() {
+    const g = state.gift;
+    // ① 選んだ画像
+    const showPicker = !g.path || g.pickerOpen;
+    $('ic-gift-chosen').innerHTML = g.path ? `
+      <div class="ic-img-chosen">
+        <img class="ic-chosen-thumb" src="${esc(resolveImg(g.path))}" alt="">
+        <div class="ic-chosen-main">
+          <div class="ic-chosen-name">${esc(g.path.split('/').pop())}</div>
+          <div class="ic-muted" style="word-break:break-all;">${esc(g.path)}</div>
+          <button type="button" id="ic-gift-change" class="admin-tab-btn">${g.pickerOpen ? '一覧を閉じる' : '🖼 別の画像にする'}</button>
+        </div>
+      </div>` : '<div class="ic-hint">下の一覧から、画像をタップしてください。</div>';
+    $('ic-gift-picker-wrap').style.display = showPicker ? 'block' : 'none';
+    if (showPicker && !root.querySelector('.ic-picker[data-picker="gift"]')) {
+      mountPicker('gift', $('ic-gift-picker'), (path) => { g.path = path; g.pickerOpen = false; renderGift(); }, g.path);
+    } else if (pickers.gift) {
+      pickers.gift.selected = g.path; renderPickerGrid('gift');
+    }
+
+    // ② 相手
+    $('ic-gift-mode-add').classList.toggle('admin-tab-btn-active', g.mode === 'add');
+    $('ic-gift-mode-remove').classList.toggle('admin-tab-btn-active', g.mode === 'remove');
+    const usersEl = $('ic-gift-users');
+    if (!state.users) {
+      usersEl.innerHTML = state.usersError
+        ? `<div class="ic-warn">ユーザー一覧を読み込めませんでした：${esc(state.usersError)}<br>手順書の「関数の更新」が済んでいるか確認してください。</div>`
+        : '<div class="note-text" style="padding:12px;text-align:center;">読み込み中...</div>';
+    } else {
+      const q = g.q.trim().toLowerCase();
+      const list = state.users.slice().sort((a, b) => a.nickname.localeCompare(b.nickname, 'ja'))
+        .filter(u => !q || u.nickname.toLowerCase().includes(q));
+      usersEl.innerHTML = list.length === 0 ? '<div class="note-text" style="padding:12px;text-align:center;">該当するユーザーがいません</div>'
+        : list.map(u => {
+          const ok = giftEligible(u);
+          const has = giftHas(u);
+          const checked = g.selected.has(u.nickname) && ok;
+          return `<label class="ic-user-row${ok ? '' : ' is-off'}${checked ? ' is-on' : ''}">
+              <input type="checkbox" class="ic-gift-chk" data-nick="${esc(u.nickname)}" ${checked ? 'checked' : ''} ${ok ? '' : 'disabled'}>
+              <span class="ic-user-nm">${esc(u.nickname)}</span>
+              ${g.path ? (has ? '<span class="ic-badge ic-badge-on">持っている</span>' : '<span class="ic-badge">持っていない</span>')
+                       : (Array.isArray(u.images) ? `<span class="ic-muted">${u.images.length}枚</span>` : '')}
+            </label>`;
+        }).join('');
+    }
+
+    // ③ 実行
+    const targets = giftTargets();
+    const btn = $('ic-gift-run');
+    const verb = g.mode === 'add' ? '贈る' : '外す';
+    if (!g.path) { btn.disabled = true; btn.textContent = '先に①で画像を選んでください'; }
+    else if (targets.length === 0) { btn.disabled = true; btn.textContent = '②で相手を選んでください'; }
+    else { btn.disabled = false; btn.textContent = g.mode === 'add' ? `🎁 選んだ${targets.length}人に贈る` : `↩️ 選んだ${targets.length}人から外す`; }
+    const skipped = state.users ? state.users.filter(u => g.selected.has(u.nickname) && !giftEligible(u)).length : 0;
+    $('ic-gift-summary').textContent = g.path
+      ? `画像：${g.path.split('/').pop()} ／ ${verb}相手：${targets.length}人${skipped ? `（${g.mode === 'add' ? 'すでに持っている' : '持っていない'}${skipped}人は対象外）` : ''}`
+      : '';
+  }
+
+  function giftTargets() {
+    const g = state.gift;
+    return (state.users || []).filter(u => g.selected.has(u.nickname) && giftEligible(u)).map(u => u.nickname);
+  }
+
+  async function runGift(btn) {
+    const g = state.gift;
+    const targets = giftTargets();
+    if (!g.path || targets.length === 0) return;
+    const st = $('ic-gift-status');
+    const verb = g.mode === 'add' ? '贈ります' : '外します';
+    const names = targets.length <= 8 ? targets.join('、') : targets.slice(0, 8).join('、') + ` ほか${targets.length - 8}人`;
+    const ok = await showConfirmModal(`「${g.path.split('/').pop()}」を ${targets.length}人に${verb}。\n\n${names}\n\nよろしいですか？`);
+    if (!ok) return;
+    await withBusy(btn, '実行中...', async () => {
       try {
-        const result = await call('adminGetUserImages', { nickname });
-        currentUser = nickname;
-        renderUserImages(result.images);
-        if (state.pendingGift) $('ic-user-add-input').value = state.pendingGift;
+        const r = await call('adminGrantImage', { path: g.path, action: g.mode, nicknames: targets });
+        const cnt = { added: 0, removed: 0, already: 0, absent: 0, notfound: 0 };
+        r.results.forEach(x => {
+          cnt[x.status] = (cnt[x.status] || 0) + 1;
+          const u = state.users.find(v => v.nickname === x.nickname);
+          if (!u) return;
+          if (!Array.isArray(u.images)) u.images = [];
+          if (x.status === 'added') u.images.push(g.path);
+          if (x.status === 'removed') u.images = u.images.filter(p => p !== g.path);
+        });
+        const done = g.mode === 'add' ? `✅ ${cnt.added}人に贈りました` : `✅ ${cnt.removed}人から外しました`;
+        const notes = [];
+        if (cnt.already) notes.push(`すでに持っていた：${cnt.already}人`);
+        if (cnt.absent) notes.push(`持っていなかった：${cnt.absent}人`);
+        if (cnt.notfound) notes.push(`見つからないユーザー：${cnt.notfound}人`);
+        g.selected.clear();
+        loadImages(true);
+        renderGift();
+        setStatus($('ic-gift-status'), done + (notes.length ? '\n' + notes.join('、') : ''), 'ok');
       } catch (err) {
-        console.error('adminGetUserImages error:', err);
-        $('ic-user-detail').innerHTML = `<div class="note-text" style="text-align:center;padding:16px;color:#d32f2f;">${esc(errMsg(err))}</div>`;
+        console.error('adminGrantImage error:', err);
+        setStatus(st, '❌ ' + errMsg(err), 'error');
       }
     });
   }
 
-  async function uploadAndGive(file) {
-    const st = $('ic-user-status');
-    if (!currentUser) return;
+  async function uploadForGift(file) {
+    const st = $('ic-gift-up-status');
     setStatus(st, `⏳ ${file.name} をアップロード中...`);
     try {
-      const path = await uploadOne(file, $('ic-user-up-folder').value, false);
-      const result = await call('adminSetUserImage', { nickname: currentUser, path, action: 'add' });
-      loadImages(true);
-      renderUserImages(result.images, `✅ アップロードして、${currentUser} さんに贈りました（${path}）`, 'ok');
+      const path = await uploadOne(file, $('ic-gift-up-folder').value, false);
+      await loadImages(true);
+      state.gift.path = path; state.gift.pickerOpen = false;
+      renderGift();
+      setStatus(st, `✅ アップロードして、選びました（${path}）。②で相手を選んでください`, 'ok');
     } catch (err) {
-      console.error('uploadAndGive error:', err);
-      setStatus(st, '❌ ' + errMsg(err), 'error');
-    }
-  }
-
-  async function changeUserImage(action, path) {
-    const st = $('ic-user-status');
-    try {
-      const result = await call('adminSetUserImage', { nickname: currentUser, path, action });
-      if (action === 'add' && state.pendingGift === path) { state.pendingGift = null; renderGiftPending(); }
-      loadImages(true);
-      renderUserImages(result.images, action === 'add' ? '✅ 追加しました' : '✅ 外しました', 'ok');
-    } catch (err) {
-      console.error('adminSetUserImage error:', err);
+      console.error('upload for gift error:', err);
       setStatus(st, '❌ ' + errMsg(err), 'error');
     }
   }
@@ -1018,7 +1169,7 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
                 <div class="ic-tile-name" title="${esc(i.path)}">${esc(i.path.split('/').pop())}</div>
                 ${i.exists ? '' : '<div class="ic-bad">❌ 見つかりません</div>'}
               </div>`).join('')}</div>`}
-        <div class="ic-hint">アイコンの追加・削除は「🎁 ユーザーのアイコン」で行います。</div>
+        <div class="ic-hint">アイコンの追加・削除は「🎁 アイコンを贈る」で行います。</div>
       </div>`;
     setStatus($('ic-pt-status'), message, kind);
   }
@@ -1078,7 +1229,30 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     const useBtn = t.closest('.ic-use');
     if (useBtn) { await useImage(useBtn.dataset.path, useBtn.dataset.act); return; }
     if (t.id === 'ic-check-btn') { await runImageCheck(t); return; }
-    if (t.id === 'ic-gift-cancel') { state.pendingGift = null; renderGiftPending(); return; }
+    const pickTile = t.closest('.ic-pick-tile');
+    if (pickTile) {
+      const id = pickTile.closest('.ic-picker').dataset.picker;
+      pickers[id].selected = pickTile.dataset.path;
+      pickers[id].onPick(pickTile.dataset.path);
+      return;
+    }
+    if (t.id === 'ic-gift-change') { state.gift.pickerOpen = !state.gift.pickerOpen; renderGift(); return; }
+    if (t.id === 'ic-gift-mode-add' || t.id === 'ic-gift-mode-remove') {
+      state.gift.mode = t.id === 'ic-gift-mode-add' ? 'add' : 'remove'; renderGift(); return;
+    }
+    if (t.id === 'ic-gift-all') {
+      const q = state.gift.q.trim().toLowerCase();
+      (state.users || []).filter(u => (!q || u.nickname.toLowerCase().includes(q)) && giftEligible(u)).forEach(u => state.gift.selected.add(u.nickname));
+      renderGift(); return;
+    }
+    if (t.id === 'ic-gift-none') { state.gift.selected.clear(); renderGift(); return; }
+    if (t.id === 'ic-gift-run') { await runGift(t); return; }
+    if (t.id === 'ic-ed-pick-toggle') {
+      const wrap = $('ic-ed-picker-wrap');
+      wrap.hidden = !wrap.hidden;
+      if (!wrap.hidden) mountPicker('ed', $('ic-ed-picker'), (path) => { inImg.value = path; updatePreview(); wrap.hidden = true; }, inImg.value.trim());
+      return;
+    }
     if (t.id === 'ic-bg-pick-cancel') { state.pendingBg = null; renderSeason(); return; }
     if (t.classList.contains('ic-bg-pick')) { await pickBackground(Number(t.dataset.year)); return; }
     if (t.id === 'ic-chk-load') { await showCheck(); return; }
@@ -1111,18 +1285,6 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       else setStatus($('ic-season-status'), '年は2000〜2100の整数で入力してください', 'error');
       return;
     }
-
-    if (t.id === 'ic-user-load') { await showUser(); return; }
-    if (t.classList.contains('ic-user-remove')) {
-      const ok = await showConfirmModal(`${currentUser} さんから「${t.dataset.path}」を外します。よろしいですか？`);
-      if (ok) await changeUserImage('remove', t.dataset.path);
-      return;
-    }
-    if (t.id === 'ic-user-add-btn') {
-      const path = ($('ic-user-add-input').value || '').trim();
-      if (!path) { setStatus($('ic-user-status'), '画像を選んでください', 'error'); return; }
-      await withBusy(t, '追加中...', () => changeUserImage('add', path));
-    }
   });
 
   root.addEventListener('change', async (e) => {
@@ -1133,10 +1295,17 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       await uploadBackground(t.closest('.ic-year-row'), f);
       return;
     }
-    if (t.id === 'ic-user-up-file' && t.files[0]) {
+    if (t.id === 'ic-gift-up-file' && t.files[0]) {
       const f = t.files[0]; t.value = '';
-      await uploadAndGive(f);
+      await uploadForGift(f);
       return;
+    }
+    if (t.classList.contains('ic-gift-chk')) {
+      if (t.checked) state.gift.selected.add(t.dataset.nick); else state.gift.selected.delete(t.dataset.nick);
+      renderGift(); return;
+    }
+    if (t.classList.contains('ic-picker-folder')) {
+      const id = t.closest('.ic-picker').dataset.picker; pickers[id].folder = t.value; renderPickerGrid(id); return;
     }
     if (t.id === 'ic-ed-up-file' && t.files[0]) {
       const f = t.files[0]; t.value = '';
@@ -1158,7 +1327,11 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
   $('ic-img-filter').addEventListener('input', renderImages);
   $('ic-stamp-filter').addEventListener('input', renderKeywords);
   $('ic-stamp-season').addEventListener('change', (e) => { state.seasonFilter = e.target.value; renderKeywords(); });
-  $('ic-user-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') showUser(); });
+  root.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.classList.contains('ic-picker-q')) { const id = t.closest('.ic-picker').dataset.picker; pickers[id].q = t.value; renderPickerGrid(id); }
+    if (t.id === 'ic-gift-q') { state.gift.q = t.value; renderGift(); }
+  });
 
   return {
     // 「アイコン」タブが開かれたときに admin.js から呼ばれる

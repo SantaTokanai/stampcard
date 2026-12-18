@@ -137,6 +137,13 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       </div>
       <div id="ic-stamp-list-view">
         <div class="admin-panel ic-box">
+          <div class="ic-title">📋 年をまるごとコピー</div>
+          <div class="ic-hint">ある年のスタンプ設定（画像・位置・大きさ）を、別の年に丸ごと複製します。合言葉は「元の名前_年」（例：souki_01_2027）になり、<strong>押した記録は引き継がれません（リセット）</strong>。<strong>poke で始まるスタンプは複製せず、すべての年に表示</strong>されて記録も残ります。</div>
+          <div class="ic-btn-row"><input type="number" id="ic-copy-from" value="2026" style="width:90px;"> <span>年 →</span> <input type="number" id="ic-copy-to" value="2027" style="width:90px;"> <span>年</span></div>
+          <button type="button" id="ic-copy-btn" class="admin-tab-btn" style="margin-top:8px;">📋 コピーする</button>
+          <div id="ic-copy-status" class="ic-status"></div>
+        </div>
+        <div class="admin-panel ic-box">
           <button type="button" id="ic-stamp-new" class="btn-cta">＋ 新しいスタンプ設定を作る</button>
           <input type="text" id="ic-stamp-filter" placeholder="絞り込み（例: souki）" autocomplete="off" style="margin-top:8px;">
           <select id="ic-stamp-season" style="margin-top:8px;"></select>
@@ -1251,7 +1258,7 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       const kw = kwByField[f];
       if (!kw) { noConfig.push(f); return; }
       heldKws.push(kw);
-      if (seasonOf(kw) !== year) return;
+      if (seasonOf(kw) !== year && !/^poke/i.test(kw.id)) return;
       const st = data.stampStatus[kw.id] || data.stampStatus[f];
       if (st && st.exists === false) { missingImg.push({ id: kw.id, path: st.path }); return; }
       shown.push(kw);
@@ -1615,6 +1622,19 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       const id = pickTile.closest('.ic-picker').dataset.picker;
       pickers[id].selected = pickTile.dataset.path;
       pickers[id].onPick(pickTile.dataset.path);
+      return;
+    }
+    if (t.id === 'ic-copy-btn') {
+      const from = Number($('ic-copy-from').value), to = Number($('ic-copy-to').value);
+      const ok = await showConfirmModal(`${from}年のスタンプ設定を、${to}年にコピーします。\n（すでにある設定は上書きしません／poke は対象外）\n\nよろしいですか？`);
+      if (!ok) return;
+      await withBusy(t, 'コピー中...', async () => {
+        try {
+          const r = await call('adminCopyKeywordsToYear', { fromYear: from, toYear: to });
+          await loadKeywords(true);
+          setStatus($('ic-copy-status'), `✅ ${r.created.length}件コピーしました` + (r.skipped.length ? `（すでにあるため飛ばした：${r.skipped.length}件）` : ''), 'ok');
+        } catch (err) { setStatus($('ic-copy-status'), '❌ ' + errMsg(err), 'error'); }
+      });
       return;
     }
     if (t.id === 'ic-ev-new') { openEvEditor(null); return; }

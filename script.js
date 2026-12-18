@@ -473,7 +473,7 @@ async function loadStamps(userData) {
     const norm = normalizeKeyword(d);
 
     // 見ている年と違う年のスタンプは、台紙には出さない（ポイントは別計算なので持ち越される）
-    if (cfg && keywordSeason(norm, cfg) !== year) return;
+    if (cfg && !/^poke/i.test(keyword) && keywordSeason(norm, cfg) !== year) return;
 
     const src = extractImgField(norm);
     if(!src) return;

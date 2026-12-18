@@ -37,22 +37,28 @@
 
     <div class="admin-topbar">
       <span class="admin-topbar-title">管理者ページ</span>
+      <button id="admin-tab-btn-help" class="admin-tab-btn admin-logout">❓ 使い方</button>
       <button id="admin-logout-btn" class="admin-tab-btn admin-logout">ログアウト</button>
     </div>
 
     <!-- タブ切替 -->
     <nav class="admin-tab-nav">
-      <button id="admin-tab-btn-goods" class="admin-tab-btn admin-tab-btn-active"><span class="tab-ic">🎁</span><span class="tab-tx">グッズ交換</span></button>
-      <button id="admin-tab-btn-requests" class="admin-tab-btn"><span class="tab-ic">🎵</span><span class="tab-tx">リクエスト</span></button>
+      <button id="admin-tab-btn-goods" class="admin-tab-btn admin-tab-btn-active"><span class="tab-ic">📦</span><span class="tab-tx">グッズ<wbr>交換</span></button>
+      <button id="admin-tab-btn-requests" class="admin-tab-btn"><span class="tab-ic">🎵</span><span class="tab-tx">リク<wbr>エスト</span></button>
       <button id="admin-tab-btn-users" class="admin-tab-btn"><span class="tab-ic">👤</span><span class="tab-tx">ユーザー</span></button>
-      <button id="admin-tab-btn-icons" class="admin-tab-btn"><span class="tab-ic">🖼</span><span class="tab-tx">画像・<wbr>スタンプ</span></button>
-      <button id="admin-tab-btn-help" class="admin-tab-btn"><span class="tab-ic">❓</span><span class="tab-tx">使い方</span></button>
+      <button id="admin-tab-btn-gift" class="admin-tab-btn"><span class="tab-ic">🎁</span><span class="tab-tx">アイコン<wbr>贈呈</span></button>
+      <button id="admin-tab-btn-stamps" class="admin-tab-btn"><span class="tab-ic">📍</span><span class="tab-tx">スタンプ</span></button>
+      <button id="admin-tab-btn-card" class="admin-tab-btn"><span class="tab-ic">📅</span><span class="tab-tx">スタンプ<wbr>カード</span></button>
     </nav>
 
     <!-- 今開いているタブで「できること」の説明（admin.js が書き換えます） -->
     <div id="admin-tab-desc" class="ic-desc"></div>
 
     <!-- グッズ交換タブ -->
+    <div id="goods-seg" class="ic-seg" style="margin-bottom:12px;">
+      <button type="button" id="goods-seg-apps" class="admin-tab-btn admin-tab-btn-active">📋 申し込み</button>
+      <button type="button" id="goods-seg-edit" class="admin-tab-btn">⚙ 交換会の設定</button>
+    </div>
     <div id="admin-panel-goods">
       <div class="admin-panel">
         <label class="field-label">表示する交換会</label>
@@ -78,23 +84,6 @@
       <div id="admin-requests-list"></div>
     </div>
 
-    <!-- ユーザー一覧タブ -->
-    <div id="admin-panel-users" style="display:none;">
-      <div class="admin-panel">
-        <label class="field-label">並び順</label>
-        <select id="admin-user-sort">
-          <option value="createdAt-desc">登録日時：新しい順</option>
-          <option value="createdAt-asc">登録日時：古い順</option>
-          <option value="nickname-asc">ニックネーム：昇順</option>
-          <option value="nickname-desc">ニックネーム：降順</option>
-        </select>
-      </div>
-
-      <div id="admin-users-summary" class="admin-summary"></div>
-
-      <div id="admin-users-list"></div>
-    </div>
-
     <!-- アイコンタブ（中身は admin-icons.js が作ります） -->
     <div id="admin-panel-icons" style="display:none;"></div>
 
@@ -118,61 +107,26 @@
         <summary>🆕 新しいスタンプ（合言葉）を追加したい</summary>
         <div class="ad-help-body">
           <ol>
-            <li>「🖼 画像・スタンプ」→「📍 スタンプ配置」→「＋ 新しいスタンプ設定を作る」</li>
+            <li>下のメニュー「📍 スタンプ」→「📍 設定・編集」→「＋ 新しいスタンプ設定を作る」</li>
             <li>「合言葉（ID）」を入力（例：souki_07）</li>
-            <li>画像：並んだ画像を<strong>タップして選ぶ</strong>（パスの入力は不要）。新しい画像なら、その場でアップロードもできます</li>
+            <li>画像：並んだ画像を<strong>タップして選ぶ</strong>。新しい画像なら、その場でアップロードもできます</li>
             <li>台紙をタップして位置を決め、スライダーで大きさを決める</li>
             <li>「保存」</li>
           </ol>
-          <p>→ ユーザーがその合言葉を入力すると、台紙にスタンプが押されます。</p>
-          <p>別の方法：「🖼 画像」でアップロードすると、すぐ下に「📍 スタンプにする」ボタンが出ます。押すと、その画像が入った状態で設定画面が開きます。</p>
-          <p>アップロードしただけで登録していない画像には「⚠ 未使用」の印が付きます（登録し忘れの確認に使えます）。</p>
-          <p>ユーザーの名前や項目名が、合言葉と違う場合は、「実際に保存する項目名」に入力します（通常は空欄でOK）。</p>
+          <p>→ ユーザーがその合言葉を入力すると、台紙にスタンプが押されます。位置や大きさを直すときは、一覧の「編集」から同じ画面で直せます。</p>
         </div>
       </details>
 
       <details>
-        <summary>📍 スタンプの位置や大きさを直したい</summary>
+        <summary>👆 同じスタンプを、複数のユーザーにまとめて押したい</summary>
         <div class="ad-help-body">
           <ol>
-            <li>「🖼 画像・スタンプ」→「📍 スタンプ配置」</li>
-            <li>一覧から直したいスタンプの「編集」</li>
-            <li>台紙をタップ（またはドラッグ）して位置を変える。大きさはスライダー</li>
-            <li>「保存」</li>
+            <li>「📍 スタンプ」→「👆 まとめて押す」</li>
+            <li>① 押したいスタンプをタップ</li>
+            <li>② 対象の人にチェック（名前で絞り込み、「全員選ぶ」も使えます。すでに押している人は「押し済み」と出てチェックできません）</li>
+            <li>③「👆 選んだ○人に押す」→ 確認で「実行する」</li>
           </ol>
-          <p>保存すると、ユーザーの画面に反映されます（ユーザーがページを開き直すと変わります）。</p>
-        </div>
-      </details>
-
-      <details>
-        <summary>📅 年が変わるとき（2027年のカードに切り替えたい）</summary>
-        <div class="ad-help-body">
-          <p>ポイントは持ち越されます。切り替えると、マイページには<strong>その年のスタンプと台紙だけ</strong>が出ます。前の年の設定は消えず、年を戻せば元に戻ります。</p>
-          <ol>
-            <li>「📅 年の切り替え」を開き、<strong>2027年の欄</strong>の「新しい台紙は、ここで選ぶと…」から画像を選ぶ（<strong>アップロードと登録が同時</strong>に行われます）</li>
-            <li>「📍 スタンプ配置」で、2027年のスタンプを作る
-              <ul>
-                <li>「何年のスタンプか」を <strong>2027</strong> にする</li>
-                <li>合言葉（ID）は、2026年と<strong>別の名前</strong>にする（例：<code>souki_2027_01</code>）</li>
-                <li>プレビューには2027年の台紙が出るので、その上で位置を決める</li>
-              </ul></li>
-            <li>準備ができたら「📅 年の切り替え」で <strong>2027</strong> を入れて「この年に切り替える」</li>
-          </ol>
-          <p>切り替えた直後に、マイページを開いて確認してください。おかしければ、同じ画面で2026に戻せます。</p>
-          <p>※ 初めて使うときは、先に <strong>2026年に切り替える</strong>（見た目は変わりません）と、年の設定が始まります。</p>
-        </div>
-      </details>
-
-      <details>
-        <summary>👁 ユーザーのマイページを確認したい／カラシン推しptを増減したい</summary>
-        <div class="ad-help-body">
-          <ol>
-            <li>「🖼 画像・スタンプ」→「👁 ユーザー確認・pt」を開く</li>
-            <li>ユーザー名を入力 →「確認する」</li>
-          </ol>
-          <p>そのユーザーのマイページの台紙・スタンプ・アイコン・ポイントが出ます。画像が見つからないもの（「？」になるもの）は赤字で警告されます。</p>
-          <p><strong>カラシン推しptの増減：</strong>数を入れて「＋ 増やす」「− 減らす」「この数にする」のどれかを押します。確認の画面で「○pt → ○pt」を確かめてから実行されます。変更の履歴は記録され、他のポイントは変わりません。</p>
-          <p>全体の確認は「🖼 画像」の「🔍 画像チェックを実行」で行えます。</p>
+          <p>間違えたときは「↩️ 取り消す」に切り替えて、同じように実行すると戻せます。</p>
         </div>
       </details>
 
@@ -180,46 +134,70 @@
         <summary>🎁 ユーザーにアイコンをプレゼントしたい</summary>
         <div class="ad-help-body">
           <ol>
-            <li>「🖼 画像・スタンプ」→「🎁 アイコンを贈る」を開く</li>
-            <li><strong>① 画像を選ぶ</strong>：並んだ画像をタップ（新しい画像なら、その下でアップロード。アップすると自動で選ばれます）</li>
-            <li><strong>② 相手を選ぶ</strong>：贈りたい人の名前をタップ（何人でも）。「名前で絞り込み」「表示中の人を全員選ぶ」も使えます</li>
-            <li><strong>③ 実行する</strong>：「🎁 選んだ○人に贈る」を押し、確認画面で「はい」</li>
+            <li>「🎁 アイコン贈呈」を開く</li>
+            <li>① 贈る相手の名前をタップ</li>
+            <li>② 「🆕 新しくアップロード」のまま、画像ファイルを選ぶ（すでにある画像を使うなら「🗂 保存済みから選ぶ」）</li>
+            <li>③「🎁 アップロードして○○さんに贈る」→ 確認で「実行する」</li>
           </ol>
-          <p>→ 選んだ全員の「アイコン置き場」に入ります。すでに持っている人は自動で飛ばされます。1人だけに贈るときも同じ操作です。</p>
+          <p>→ アップロードと贈呈が一度に済み、その人の「アイコン置き場」に入ります。画面の下に、その人が持っているアイコンが出て、「外す」で外せます。</p>
         </div>
       </details>
 
       <details>
-        <summary>↩️ プレゼントしたアイコンを外したい</summary>
-        <div class="ad-help-body">
-          <p>「🎁 アイコンを贈る」で、②の上にある「↩️ 外す」を押して、外したい画像を①で選び、②で人を選んで「↩️ 選んだ○人から外す」を押します（その画像を持っている人だけ選べます）。画像そのものは消えません。</p>
-        </div>
-      </details>
-
-      <details>
-        <summary>🗑 間違えてアップした画像を消したい</summary>
-        <div class="ad-help-body">
-          <p>「🖼 画像」の一覧で、その画像の「削除」を押します。<strong>元に戻せません。</strong>ユーザーに贈っている画像は、先に「外す」を行ってください。スタンプ設定で使っている画像を消そうとすると、確認が出ます。</p>
-        </div>
-      </details>
-
-      <details>
-        <summary>✋ ユーザーにスタンプを手動で押したことにしたい</summary>
+        <summary>👤 ユーザーの状況確認・スタンプを手で押す・カラシン推しpt</summary>
         <div class="ad-help-body">
           <ol>
-            <li>「👤 ユーザー」タブで、そのユーザーの名前をタップ</li>
-            <li>下の入力欄に、スタンプの項目名（スタンプ設定の「合言葉（ID）」）を入力</li>
-            <li>「true にする」を押す</li>
+            <li>「👤 ユーザー」で、名前をタップ</li>
+            <li><strong>① プレビュー</strong>：その人のマイページのスタンプカード。「表示する年」で年を切り替えられます</li>
+            <li><strong>② ポイント</strong>：数を入れて「＋ 増やす」「− 減らす」「この数にする」（確認画面で変更前後を確認できます）</li>
+            <li><strong>③ スタンプ</strong>：押していないスタンプを選んで「👆 このスタンプを押す」／押されているスタンプの「取り消す」</li>
+            <li><strong>④ アイコン</strong>：持っているアイコンの確認と「外す」</li>
           </ol>
-          <p>項目名がわからないときは、「📍 スタンプ配置」の一覧で確認できます。</p>
+          <p>画像が見つからない（「？」になる）ものがあると、赤い警告が出ます。</p>
         </div>
       </details>
 
       <details>
-        <summary>📦 グッズ交換：申し込み内容の確認と配送URLの登録</summary>
+        <summary>📅 年の切り替え・台紙の設定（2027年のカードにしたい）</summary>
+        <div class="ad-help-body">
+          <p>ポイントは持ち越されます。切り替えると、マイページには<strong>その年のスタンプと台紙だけ</strong>が出ます（ユーザーは左右のスワイプで過去の年も見られます）。前の年の設定は消えず、年を戻せば元に戻ります。</p>
+          <ol>
+            <li>「📅 スタンプカード」→「📅 年と台紙」で、<strong>2027年の欄</strong>に台紙の画像を登録</li>
+            <li>「📍 スタンプ」で、2027年のスタンプを作る（「何年のスタンプか」を 2027 にし、合言葉は 2026年と<strong>別の名前</strong>に）</li>
+            <li>準備ができたら「📅 年と台紙」で <strong>2027</strong> を入れて「この年に切り替える」</li>
+          </ol>
+          <p>切り替えた直後に、マイページで確認してください。おかしければ、同じ画面で2026に戻せます。</p>
+        </div>
+      </details>
+
+      <details>
+        <summary>🖼 画像の整理（アップした画像の確認・削除・表示が遅いとき）</summary>
+        <div class="ad-help-body">
+          <p>「📅 スタンプカード」→「🖼 画像の倉庫」で、すべての画像の確認・アップロード・削除ができます。「⚠ 未使用」は、どこにも登録されていない画像です。</p>
+          <p>管理画面は、速くするために<strong>縮小した軽い画像</strong>を表示しています（ユーザーに見える画像は元のままです）。表示が遅い・画像が出ないときは「⚡ 軽い画像をまとめて作る」を押してください。</p>
+          <p>「🔍 画像チェックを実行」で、「？」になる画像が無いかを確認できます。画像の削除は<strong>元に戻せません</strong>。</p>
+        </div>
+      </details>
+
+      <details>
+        <summary>📦 グッズ交換会を作る・直す（グッズと消費ptの設定）</summary>
         <div class="ad-help-body">
           <ol>
-            <li>「🎁 グッズ交換」タブで、交換会を選ぶ</li>
+            <li>「📦 グッズ交換」→「⚙ 交換会の設定」→「＋ 新しい交換会を作る」（直すときは一覧の「編集」）</li>
+            <li>① 開催する年月を選ぶ ② 名前を入力 ③ 状態を選ぶ</li>
+            <li>④「＋ グッズを追加」で、グッズ名・消費pt・画像（左の四角をタップして選ぶか、新しくアップロード）を入れる。↑↓で並べ替え、「削除」で消せる</li>
+            <li>⑤「保存」→ 確認で「実行する」</li>
+          </ol>
+          <p><strong>状態</strong>：「下見のみ」＝ユーザーに見せるだけ（準備中）／「受付中」＝申し込める／「終了」＝ユーザーには出ない。同時に「受付中・下見のみ」にできるのは1つだけなので、新しい交換会を始める前に、前の交換会を「終了」にします。</p>
+          <p>期間は、年月と状態で管理します（日付での自動開始・終了はありません）。受付中のあいだにグッズ名を変えると申し込みに影響するので注意してください。</p>
+        </div>
+      </details>
+
+      <details>
+        <summary>📋 グッズ交換：申し込みの確認と配送URLの登録</summary>
+        <div class="ad-help-body">
+          <ol>
+            <li>「📦 グッズ交換」→「📋 申し込み」で、交換会を選ぶ</li>
             <li>申し込み一覧に、ユーザーごとの内容と消費ptが出ます</li>
             <li>配送URLを貼り付けて「保存」すると、ユーザー側に「配送用URLはこちら」が表示されます</li>
           </ol>

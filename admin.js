@@ -61,13 +61,13 @@ function showConfirmModal(message) {
 // --- DOM要素：タブ ---
 const adminTabBtnGoods = document.getElementById('admin-tab-btn-goods');
 const adminTabBtnRequests = document.getElementById('admin-tab-btn-requests');
-const adminTabBtnUsers = document.getElementById('admin-tab-btn-users');
-const adminTabBtnIcons = document.getElementById('admin-tab-btn-icons');
+const ENGINE_TABS = ['users', 'gift', 'stamps', 'card'];
+const tabBtns = {};
+['goods', 'requests', 'users', 'gift', 'stamps', 'card', 'help'].forEach(k => { tabBtns[k] = document.getElementById('admin-tab-btn-' + k); });
 const adminTabBtnHelp = document.getElementById('admin-tab-btn-help');
 const adminTabDesc = document.getElementById('admin-tab-desc');
 const adminPanelGoods = document.getElementById('admin-panel-goods');
 const adminPanelRequests = document.getElementById('admin-panel-requests');
-const adminPanelUsers = document.getElementById('admin-panel-users');
 const adminPanelIcons = document.getElementById('admin-panel-icons');
 const adminPanelHelp = document.getElementById('admin-panel-help');
 
@@ -81,19 +81,12 @@ const adminRequestPendingOnly = document.getElementById('admin-request-pending-o
 const adminRequestSummary = document.getElementById('admin-request-summary');
 const adminRequestsList = document.getElementById('admin-requests-list');
 
-// --- DOM要素：ユーザー一覧 ---
-const adminUserSort = document.getElementById('admin-user-sort');
-const adminUsersSummary = document.getElementById('admin-users-summary');
-const adminUsersList = document.getElementById('admin-users-list');
 
 // --- 取得したデータの保持 ---
 let allEvents = [];
 let allSubmissions = [];
 let allRequests = [];
 let requestsLoaded = false;
-let allUsers = [];
-let usersLoaded = false;
-let userDetailCache = {}; // nickname -> trueFields配列 のキャッシュ（再タップ時に再通信しない）
 let knownFieldNames = null; // keywordsの正規フィールド名一覧（初回だけ取得してキャッシュ）
 
 // サーバー側と同じ禁止リスト（誤操作時に即座に気づけるよう、送信前にも確認する）
@@ -122,8 +115,12 @@ const iconsTab = initIconsTab({
   httpsCallable,
   getPassword: () => currentAdminPassword,
   escapeHtml,
-  showConfirmModal
+  showConfirmModal,
+  onGroupChange: (group) => switchTab(group, true),
+  onEventsChanged: () => { eventsStale = true; }
 });
+let goodsView = 'apps';
+let eventsStale = false;
 
 function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (c) => ({
@@ -284,250 +281,61 @@ adminRequestsList.addEventListener('click', async (e) => {
 });
 
 /* ==========================================================
-   ユーザー一覧タブ
-   ========================================================== */
-
-function sortUsers(users, sortKey) {
-  const arr = [...users];
-  switch (sortKey) {
-    case 'nickname-asc':
-      arr.sort((a, b) => a.nickname.localeCompare(b.nickname, 'ja'));
-      break;
-    case 'nickname-desc':
-      arr.sort((a, b) => b.nickname.localeCompare(a.nickname, 'ja'));
-      break;
-    case 'createdAt-asc':
-      // 登録日不明のユーザーは、どちらの並びでも常に最後にまとめる
-      arr.sort((a, b) => (a.createdAt ?? Infinity) - (b.createdAt ?? Infinity));
-      break;
-    case 'createdAt-desc':
-    default:
-      arr.sort((a, b) => {
-        if (a.createdAt == null) return 1;
-        if (b.createdAt == null) return -1;
-        return b.createdAt - a.createdAt;
-      });
-      break;
-  }
-  return arr;
-}
-
-function renderUsersList() {
-  const sortKey = adminUserSort.value;
-  const list = sortUsers(allUsers, sortKey);
-
-  adminUsersSummary.textContent = `登録ユーザー数: ${list.length}人`;
-
-  if (list.length === 0) {
-    adminUsersList.innerHTML = `<div class="note-text" style="text-align:center; padding:16px;">ユーザーがいません</div>`;
-    return;
-  }
-
-  adminUsersList.innerHTML = list.map(u => {
-    const createdLabel = u.createdAt ? formatDate(u.createdAt) : '登録日不明';
-    const createdClass = u.createdAt ? '' : 'unknown';
-    return `
-      <div class="admin-user-row" data-nickname="${escapeHtml(u.nickname)}">
-        <div class="admin-user-row-header">
-          <span class="admin-user-nickname">${escapeHtml(u.nickname)}</span>
-          <span class="admin-user-created ${createdClass}">${createdLabel}</span>
-          <span class="admin-user-toggle-icon">▼</span>
-        </div>
-        <div class="admin-user-detail"></div>
-      </div>
-    `;
-  }).join('');
-}
-
-adminUserSort.addEventListener('change', renderUsersList);
-
-// ユーザー行タップで詳細（trueになっているフィールド）を開閉する
-adminUsersList.addEventListener('click', async (e) => {
-  // フィールド追加欄（入力・ボタン）のクリックは、行の開閉とは別に処理するのでここでは無視する
-  if (e.target.closest('.admin-field-add-row')) return;
-
-  const row = e.target.closest('.admin-user-row');
-  if (!row) return;
-
-  const nickname = row.dataset.nickname;
-  const detailEl = row.querySelector('.admin-user-detail');
-  const isOpen = row.classList.contains('is-open');
-
-  if (isOpen) {
-    row.classList.remove('is-open');
-    return;
-  }
-
-  row.classList.add('is-open');
-
-  if (userDetailCache[nickname]) {
-    renderUserDetail(detailEl, nickname, userDetailCache[nickname]);
-    return;
-  }
-
-  detailEl.innerHTML = `<div class="admin-user-detail-loading">読み込み中...</div>`;
-
-  try {
-    const result = await adminGetUserDetailFunc({ adminPassword: currentAdminPassword, nickname });
-    if (result.data.success) {
-      userDetailCache[nickname] = result.data.trueFields;
-      renderUserDetail(detailEl, nickname, result.data.trueFields);
-    }
-  } catch (err) {
-    console.error('adminGetUserDetail error:', err);
-    detailEl.innerHTML = `<div class="admin-user-detail-loading">取得に失敗しました</div>`;
-  }
-});
-
-function renderUserDetail(detailEl, nickname, trueFields) {
-  detailEl.innerHTML = `
-    <div class="admin-field-tag-container"></div>
-    <div class="admin-field-add-row">
-      <input type="text" class="admin-field-add-input" placeholder="フィールド名を入力（例: souki_07）">
-      <button type="button" class="admin-field-add-btn">true にする</button>
-    </div>
-    <div class="admin-field-add-warning"></div>
-    <div class="admin-field-add-status"></div>
-  `;
-  renderTagContainer(detailEl.querySelector('.admin-field-tag-container'), trueFields);
-}
-
-// タグ一覧の部分だけを更新する（入力欄・メッセージ表示エリアには触れない）
-function renderTagContainer(containerEl, trueFields) {
-  containerEl.innerHTML = (!trueFields || trueFields.length === 0)
-    ? `<div class="admin-field-tag-empty">trueのフィールドはありません</div>`
-    : `<div class="admin-field-tag-list">${trueFields.map(f => `<span class="admin-field-tag">${escapeHtml(f)}</span>`).join('')}</div>`;
-}
-
-// フィールド名の入力中に、正規名一覧と照合して警告を出す（ブロックはしない）
-adminUsersList.addEventListener('input', async (e) => {
-  if (!e.target.classList.contains('admin-field-add-input')) return;
-
-  const row = e.target.closest('.admin-user-row');
-  const warningEl = row.querySelector('.admin-field-add-warning');
-  const value = e.target.value.trim();
-
-  if (!value) {
-    warningEl.textContent = '';
-    return;
-  }
-
-  const known = await ensureKnownFieldNames();
-  if (known.length > 0 && !known.includes(value)) {
-    warningEl.textContent = '⚠️ keywordsに登録されていない名前です（新規に追加する場合は問題ありません）';
-  } else {
-    warningEl.textContent = '';
-  }
-});
-
-// 「true にする」ボタン：確認ダイアログを経て保存する
-adminUsersList.addEventListener('click', async (e) => {
-  if (!e.target.classList.contains('admin-field-add-btn')) return;
-
-  const row = e.target.closest('.admin-user-row');
-  const nickname = row.dataset.nickname;
-  const input = row.querySelector('.admin-field-add-input');
-  const statusEl = row.querySelector('.admin-field-add-status');
-  const fieldName = input.value.trim();
-
-  if (!fieldName) {
-    statusEl.textContent = 'フィールド名を入力してください';
-    statusEl.style.color = '#d32f2f';
-    return;
-  }
-  if (!/^[a-zA-Z0-9_]+$/.test(fieldName)) {
-    statusEl.textContent = '半角英数字とアンダースコアのみ使用できます';
-    statusEl.style.color = '#d32f2f';
-    return;
-  }
-  if (PROTECTED_USER_FIELDS_CLIENT.includes(fieldName)) {
-    statusEl.textContent = `"${fieldName}" は重要な項目のため変更できません`;
-    statusEl.style.color = '#d32f2f';
-    return;
-  }
-
-  const confirmed = await showConfirmModal(`「${nickname}」の「${fieldName}」を true にします。よろしいですか？`);
-  if (!confirmed) return;
-
-  e.target.disabled = true;
-  e.target.textContent = '処理中...';
-  statusEl.textContent = '';
-
-  try {
-    await adminSetUserFieldFunc({ adminPassword: currentAdminPassword, nickname, fieldName });
-
-    statusEl.innerHTML = `<div class="admin-field-success-banner">✅ 「${escapeHtml(fieldName)}」を true にしました</div>`;
-    input.value = '';
-    row.querySelector('.admin-field-add-warning').textContent = '';
-
-    // キャッシュを更新し、タグ一覧の部分だけ更新する（メッセージ表示エリアには触れない）
-    if (!userDetailCache[nickname]) userDetailCache[nickname] = [];
-    if (!userDetailCache[nickname].includes(fieldName)) {
-      userDetailCache[nickname].push(fieldName);
-      userDetailCache[nickname].sort((a, b) => a.localeCompare(b));
-    }
-    const tagContainer = row.querySelector('.admin-field-tag-container');
-    renderTagContainer(tagContainer, userDetailCache[nickname]);
-
-    // 3秒後に成功メッセージを自動で消す
-    setTimeout(() => {
-      if (statusEl.innerHTML.includes('admin-field-success-banner')) {
-        statusEl.innerHTML = '';
-      }
-    }, 3000);
-
-  } catch (err) {
-    console.error('adminSetUserField error:', err);
-    statusEl.textContent = '❌ ' + (err.message || '保存に失敗しました');
-    statusEl.style.color = '#d32f2f';
-  } finally {
-    const btn = row.querySelector('.admin-field-add-btn');
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = 'true にする';
-    }
-  }
-});
-
-/* ==========================================================
    タブ切替
    ========================================================== */
 
 // 各タブの冒頭に表示する「このタブでできること」
 const TAB_DESCRIPTIONS = {
-  goods: 'グッズ交換会の申し込み内容を確認し、ユーザーごとに配送用URLを登録します。',
+  goods: '',
   requests: 'ユーザーからの曲リクエストを確認し、歌い終わったら「済み」にします。',
-  users: 'ユーザーの一覧です。名前をタップすると、押したスタンプなどの状況を確認できます。スタンプを手動で押したことにする（true にする）こともできます。',
-  icons: '画像のアップロードと使い道の登録、スタンプの位置決め、アイコンのプレゼント、年ごとの台紙と表示年の切り替え、ユーザーのマイページ確認とカラシン推しptの増減を行います。迷ったら「❓ 使い方」を見てください。',
+  users: '',
+  gift: '',
+  stamps: '',
+  card: '',
   help: ''
 };
 
-function switchTab(target) {
+function switchTab(target, fromEngine = false) {
   adminTabDesc.textContent = TAB_DESCRIPTIONS[target] || '';
   adminTabDesc.style.display = TAB_DESCRIPTIONS[target] ? 'block' : 'none';
-  adminTabBtnHelp.classList.toggle('admin-tab-btn-active', target === 'help');
+  Object.keys(tabBtns).forEach(k => tabBtns[k].classList.toggle('admin-tab-btn-active', k === target));
+  const goodsEdit = target === 'goods' && goodsView === 'edit';
+  document.getElementById('goods-seg').style.display = target === 'goods' ? 'grid' : 'none';
+  document.getElementById('goods-seg-apps').classList.toggle('admin-tab-btn-active', goodsView === 'apps');
+  document.getElementById('goods-seg-edit').classList.toggle('admin-tab-btn-active', goodsView === 'edit');
   adminPanelHelp.style.display = target === 'help' ? 'block' : 'none';
-  adminTabBtnGoods.classList.toggle('admin-tab-btn-active', target === 'goods');
-  adminTabBtnRequests.classList.toggle('admin-tab-btn-active', target === 'requests');
-  adminTabBtnUsers.classList.toggle('admin-tab-btn-active', target === 'users');
-  adminTabBtnIcons.classList.toggle('admin-tab-btn-active', target === 'icons');
-
-  adminPanelGoods.style.display = target === 'goods' ? 'block' : 'none';
+  adminPanelGoods.style.display = target === 'goods' && goodsView === 'apps' ? 'block' : 'none';
   adminPanelRequests.style.display = target === 'requests' ? 'block' : 'none';
-  adminPanelUsers.style.display = target === 'users' ? 'block' : 'none';
-  adminPanelIcons.style.display = target === 'icons' ? 'block' : 'none';
+  adminPanelIcons.style.display = ENGINE_TABS.includes(target) || goodsEdit ? 'block' : 'none';
+  if (target === 'goods' && goodsView === 'apps' && eventsStale) reloadEvents();
+  if ((ENGINE_TABS.includes(target) || goodsEdit) && !fromEngine) iconsTab.show(target);
 }
 
-adminTabBtnGoods.addEventListener('click', () => switchTab('goods'));
+// 交換会の設定を変えたあと、申し込み画面の交換会リストを読み直す
+async function reloadEvents() {
+  eventsStale = false;
+  try {
+    const result = await adminGetSubmissionsFunc({ adminPassword: currentAdminPassword });
+    if (result.data.success) {
+      const keep = adminEventSelect.value;
+      allEvents = result.data.events; allSubmissions = result.data.submissions;
+      renderEventSelect();
+      if (allEvents.some(e => e.id === keep)) adminEventSelect.value = keep;
+      renderForSelectedEvent();
+    }
+  } catch (err) { console.error('reload events error:', err); }
+}
 
-adminTabBtnHelp.addEventListener('click', () => switchTab('help'));
+document.getElementById('goods-seg-apps').addEventListener('click', () => { goodsView = 'apps'; switchTab('goods'); });
+document.getElementById('goods-seg-edit').addEventListener('click', () => { goodsView = 'edit'; switchTab('goods'); });
 
-adminTabBtnIcons.addEventListener('click', () => {
-  switchTab('icons');
-  iconsTab.activate();
-});
+ENGINE_TABS.forEach(k => tabBtns[k].addEventListener('click', () => switchTab(k)));
+tabBtns.goods.addEventListener('click', () => switchTab('goods'));
 
-adminTabBtnRequests.addEventListener('click', async () => {
+tabBtns.help.addEventListener('click', () => switchTab('help'));
+
+
+tabBtns.requests.addEventListener('click', async () => {
   switchTab('requests');
   if (!requestsLoaded) {
     adminRequestsList.innerHTML = `<div class="note-text" style="text-align:center; padding:16px;">読み込み中...</div>`;
@@ -544,25 +352,6 @@ adminTabBtnRequests.addEventListener('click', async () => {
     }
   }
   renderRequestsList();
-});
-
-adminTabBtnUsers.addEventListener('click', async () => {
-  switchTab('users');
-  if (!usersLoaded) {
-    adminUsersList.innerHTML = `<div class="note-text" style="text-align:center; padding:16px;">読み込み中...</div>`;
-    try {
-      const result = await adminGetUsersListFunc({ adminPassword: currentAdminPassword });
-      if (result.data.success) {
-        allUsers = result.data.users;
-        usersLoaded = true;
-      }
-    } catch (err) {
-      console.error('adminGetUsersList error:', err);
-      adminUsersList.innerHTML = `<div class="note-text" style="text-align:center; padding:16px;">読み込みに失敗しました</div>`;
-      return;
-    }
-  }
-  renderUsersList();
 });
 
 /* ==========================================================

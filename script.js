@@ -176,6 +176,7 @@ function loadCardConfig() {
       if (cardBgEl) {
         cardBgEl.addEventListener('load', revealCardBg, { once: true });
         cardBgEl.addEventListener('error', revealCardBg, { once: true });
+        cardBgEl.dataset.bgPath = bgPath;
         setImgSrcWithFallback(cardBgEl, bgPath);
       } else {
         revealCardBg();
@@ -345,23 +346,134 @@ function calculatePoints(userData){
 }
 
 // スタンプ描画 (userDataを引数で受け取るように改善)
+// 年ごとにスタンプカードを切り替えて見られる（左右のスワイプ／矢印）。表示の初期値は「現在の年」。
+let viewYear = null;
+let lastStampUserData = null;
+let stampRenderToken = 0;
+const IGNORE_STAMP_KEYS = ['password', 'secretQuestion', 'secretAnswerHash', 'membershipPoint', 'stampPoint', 'colorsingPoint', 'totalPoint', 'images', 'createdAt'];
+
+function normalizeKeyword(d) {
+  const norm = {};
+  for (const k of Object.keys(d)) { norm[k.replace(/^['"]+|['"]+$/g, '')] = d[k]; }
+  return norm;
+}
+
+// 見られる年の一覧：台紙が登録されている年と、ユーザーがスタンプを持っている年（現在の年まで）
+function availableYears(userData, keywordCache, cfg) {
+  const set = new Set([cfg.season]);
+  Object.keys(cfg.backgrounds || {}).forEach(y => set.add(Number(y)));
+  Object.keys(userData).forEach(key => {
+    if (IGNORE_STAMP_KEYS.includes(key) || userData[key] !== true) return;
+    const d = keywordCache[key];
+    if (d) set.add(keywordSeason(normalizeKeyword(d), cfg));
+  });
+  return [...set].filter(y => Number.isInteger(y) && y <= cfg.season).sort((a, b) => a - b);
+}
+
+function ensureYearNav() {
+  let nav = document.getElementById('year-nav');
+  if (nav) return nav;
+  if (!document.getElementById('year-nav-style')) {
+    const st = document.createElement('style');
+    st.id = 'year-nav-style';
+    st.textContent = `
+      #year-nav { display:flex; align-items:center; justify-content:center; gap:14px; margin-top:24px; user-select:none; -webkit-user-select:none; }
+      #year-nav button { width:44px; height:44px; border-radius:50%; border:1px solid #ccc; background:#fff; font-size:22px; line-height:1; cursor:pointer; }
+      #year-nav button:disabled { opacity:0.3; cursor:default; }
+      #year-nav .year-label { min-width:96px; text-align:center; font-weight:700; font-size:1.1em; }
+      #year-dots { display:flex; justify-content:center; gap:8px; margin-top:6px; }
+      #year-dots span { width:8px; height:8px; border-radius:50%; background:#ccc; }
+      #year-dots span.on { background:#555; }
+      #year-hint { text-align:center; font-size:0.8em; color:#888; margin-top:2px; }
+    `;
+    document.head.appendChild(st);
+  }
+  nav = document.createElement('div');
+  nav.id = 'year-nav';
+  nav.innerHTML = '<button type="button" id="year-prev" aria-label="前の年">‹</button><span class="year-label" id="year-label"></span><button type="button" id="year-next" aria-label="次の年">›</button>';
+  const dots = document.createElement('div');
+  dots.id = 'year-dots';
+  const hint = document.createElement('div');
+  hint.id = 'year-hint';
+  hint.textContent = '左右にスワイプで、年を切り替えられます';
+  cardContainer.parentNode.insertBefore(nav, cardContainer);
+  cardContainer.parentNode.insertBefore(dots, cardContainer);
+  cardContainer.parentNode.insertBefore(hint, cardContainer);
+  cardContainer.style.marginTop = '12px';
+  nav.querySelector('#year-prev').addEventListener('click', () => stepYear(-1));
+  nav.querySelector('#year-next').addEventListener('click', () => stepYear(1));
+
+  // スワイプ（縦スクロールは邪魔しない）
+  let sx = 0, sy = 0, tracking = false;
+  cardContainer.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) { tracking = false; return; }
+    tracking = true; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+  }, { passive: true });
+  cardContainer.addEventListener('touchend', (e) => {
+    if (!tracking) return;
+    tracking = false;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) stepYear(dx > 0 ? -1 : 1);
+  }, { passive: true });
+  return nav;
+}
+
+let yearList = [];
+function stepYear(delta) {
+  const i = yearList.indexOf(viewYear);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= yearList.length) return;
+  viewYear = yearList[j];
+  if (lastStampUserData) loadStamps(lastStampUserData);
+}
+
+function updateYearNav(cfg) {
+  const nav = ensureYearNav();
+  const show = yearList.length > 1;
+  nav.style.display = show ? 'flex' : 'none';
+  document.getElementById('year-dots').style.display = show ? 'flex' : 'none';
+  document.getElementById('year-hint').style.display = show ? 'block' : 'none';
+  if (!show) return;
+  const i = yearList.indexOf(viewYear);
+  document.getElementById('year-label').textContent = `${viewYear}年`;
+  document.getElementById('year-prev').disabled = i <= 0;
+  document.getElementById('year-next').disabled = i >= yearList.length - 1;
+  document.getElementById('year-dots').innerHTML = yearList.map(y => `<span class="${y === viewYear ? 'on' : ''}"></span>`).join('');
+}
+
 async function loadStamps(userData) {
+  lastStampUserData = userData;
+  const token = ++stampRenderToken;
   clearStampsFromUI();
   const keywordCache = await loadAllKeywords();
   const cfg = await loadCardConfig();
-  const ignoreKeys = ['password', 'secretQuestion', 'secretAnswerHash', 'membershipPoint', 'stampPoint', 'colorsingPoint', 'totalPoint', 'images', 'createdAt'];
+  if (token !== stampRenderToken) return;
+
+  let year = null;
+  if (cfg) {
+    yearList = availableYears(userData, keywordCache, cfg);
+    if (!yearList.includes(viewYear)) viewYear = cfg.season;
+    year = viewYear;
+    updateYearNav(cfg);
+    // 台紙を、見ている年のものにする（登録が無い年は標準の台紙）
+    const bgPath = (cfg.backgrounds && cfg.backgrounds[String(year)]) || DEFAULT_CARD_BG;
+    if (cardBgEl && cardBgEl.dataset.bgPath !== bgPath) {
+      cardBgEl.dataset.bgPath = bgPath;
+      setImgSrcWithFallback(cardBgEl, bgPath);
+    }
+  }
 
   Object.keys(userData).forEach(keyword => {
-    if(ignoreKeys.includes(keyword) || userData[keyword] !== true) return;
-    
+    if (IGNORE_STAMP_KEYS.includes(keyword) || userData[keyword] !== true) return;
+
     const d = keywordCache[keyword];
     if(!d) return;
 
-    const norm = {};
-    for(const k of Object.keys(d)){ norm[k.replace(/^['"]+|['"]+$/g,'')] = d[k]; }
+    const norm = normalizeKeyword(d);
 
-    // 現在の年と違う年のスタンプは、台紙には出さない（ポイントは別計算なので持ち越される）
-    if (cfg && keywordSeason(norm, cfg) !== cfg.season) return;
+    // 見ている年と違う年のスタンプは、台紙には出さない（ポイントは別計算なので持ち越される）
+    if (cfg && keywordSeason(norm, cfg) !== year) return;
 
     const src = extractImgField(norm);
     if(!src) return;
@@ -374,7 +486,7 @@ async function loadStamps(userData) {
     img.style.left = (Number(norm.x) * 100) + '%';
     img.style.top = (Number(norm.y) * 100) + '%';
     img.style.width = (Number(norm.widthPercent) * 100) + '%';
-    img.onload = () => cardContainer.appendChild(img);
+    img.onload = () => { if (token === stampRenderToken) cardContainer.appendChild(img); };
     setImgSrcWithFallback(img, src);
   });
 }

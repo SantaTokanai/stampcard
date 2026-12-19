@@ -270,6 +270,31 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       </div>
     </section>
 
+    <!-- メンバーシップ -->
+    <section id="ic-sub-member" style="display:none;">
+      <div class="ic-desc"><strong>メンバーシップ契約の登録です。</strong>ptは「1か月あたりのpt × 登録した月の数」で自動計算されます。毎月、<strong>その月に契約してくれた人にチェック</strong>して保存してください。</div>
+      <div class="admin-panel ic-box">
+        <div class="ic-title">1か月あたりのpt</div>
+        <div class="ic-btn-row"><input type="number" id="ic-m-rate" min="0" step="1" style="width:130px;"> <span>pt</span>
+          <button type="button" id="ic-m-rate-save" class="admin-tab-btn">変更する</button></div>
+        <div class="ic-hint">変更すると、月で登録済みの全員のptが計算し直されます。</div>
+        <div id="ic-m-rate-status" class="ic-status"></div>
+      </div>
+      <div class="admin-panel ic-box">
+        <div class="ic-title">① 対象の月</div>
+        <input type="month" id="ic-m-month">
+        <div class="ic-title" style="margin-top:12px;">② その月に契約した人</div>
+        <input type="search" id="ic-m-q" placeholder="名前で絞り込み" autocomplete="off">
+        <div id="ic-m-users" class="ic-user-list" style="margin-top:8px;"></div>
+      </div>
+      <div class="admin-panel ic-box ic-action-box">
+        <div class="ic-title">③ 保存</div>
+        <div id="ic-m-summary" class="ic-hint"></div>
+        <button type="button" id="ic-m-save" class="btn-cta" disabled>変更はありません</button>
+        <div id="ic-m-status" class="ic-status"></div>
+      </div>
+    </section>
+
     <!-- アイコン贈呈 -->
     <section id="ic-sub-gift" style="display:none;">
       <div class="ic-desc"><strong>アイコン画像を、1人のユーザーに贈ります。</strong><br>① 相手を選ぶ → ② 画像を選ぶ（ふだんは新しくアップロード） → ③ 贈る。アップロードと贈呈が、ボタン1回で済みます。</div>
@@ -365,13 +390,13 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
 
   const GROUPS = {
     goods: [['goodsedit', '⚙ 交換会の設定']],
-    users: [['users', '👤 ユーザー']],
+    users: [['users', '👤 ユーザー一覧'], ['member', '⭐ メンバーシップ']],
     gift: [['gift', '🎁 アイコン贈呈']],
     stamps: [['stamps', '📍 設定・編集'], ['bulk', '👆 まとめて押す']],
     card: [['season', '📅 年と台紙'], ['images', '🖼 画像の倉庫']]
   };
-  const GROUP_OF = { goodsedit: 'goods', users: 'users', gift: 'gift', stamps: 'stamps', bulk: 'stamps', season: 'card', images: 'card' };
-  const ALL_SECS = ['goodsedit', 'users', 'gift', 'stamps', 'bulk', 'season', 'images'];
+  const GROUP_OF = { goodsedit: 'goods', users: 'users', member: 'users', gift: 'gift', stamps: 'stamps', bulk: 'stamps', season: 'card', images: 'card' };
+  const ALL_SECS = ['goodsedit', 'users', 'member', 'gift', 'stamps', 'bulk', 'season', 'images'];
 
   function showSub(name) {
     const group = GROUP_OF[name];
@@ -384,6 +409,7 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     ALL_SECS.forEach(k => { $('ic-sub-' + k).style.display = k === name ? 'block' : 'none'; });
     if (onGroupChange) onGroupChange(group);
     if (name === 'goodsedit') { renderEvList(); loadEvents().then(() => renderEvList()); }
+    if (name === 'member') { renderMember(); Promise.all([loadUsers(true), loadRate()]).then(() => { resetMemberChecks(); renderMember(); }); }
     if (name === 'users') { renderUserList(); loadUsers().then(renderUserList); }
     if (name === 'stamps') loadKeywords();
     if (name === 'bulk') { renderBulk(); Promise.all([loadUsers(), loadKeywords()]).then(renderBulk); }
@@ -1214,6 +1240,99 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
         </button>`).join('');
   }
 
+  // ---------- メンバーシップ ----------
+  const nowMonthStr = () => nowMonth();
+  const nowMonth = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`; };
+  state.m = { month: nowMonth(), checked: new Set(), orig: new Set(), q: '', rate: 2000 };
+  const hasMonth = (u, m) => Array.isArray(u.membershipMonths) && u.membershipMonths.includes(m);
+
+  async function loadRate() {
+    try { const r = await call('adminGetMembershipConfig'); state.m.rate = r.monthlyPoint; state.m.rateError = ''; }
+    catch (err) { state.m.rateError = errMsg(err); }
+  }
+  function resetMemberChecks() {
+    const m = state.m.month;
+    state.m.orig = new Set((state.users || []).filter(u => hasMonth(u, m)).map(u => u.nickname));
+    state.m.checked = new Set(state.m.orig);
+  }
+  function memberDiff() {
+    const { checked, orig } = state.m;
+    return { add: [...checked].filter(n => !orig.has(n)), remove: [...orig].filter(n => !checked.has(n)) };
+  }
+  function renderMember() {
+    const mm = state.m;
+    if (document.activeElement !== $('ic-m-rate')) $('ic-m-rate').value = mm.rate;
+    $('ic-m-month').value = mm.month;
+    if (mm.rateError) setStatus($('ic-m-rate-status'), '❌ ' + mm.rateError + '（関数の更新が済んでいるか確認してください）', 'error');
+    const el = $('ic-m-users');
+    if (!state.users) el.innerHTML = state.usersError ? `<div class="ic-warn">ユーザー一覧を読み込めませんでした：${esc(state.usersError)}</div>` : '<div class="note-text" style="padding:12px;text-align:center;">読み込み中...</div>';
+    else {
+      const q = mm.q.trim().toLowerCase();
+      const list = state.users.slice().sort((a, b) => a.nickname.localeCompare(b.nickname, 'ja')).filter(u => !q || u.nickname.toLowerCase().includes(q));
+      el.innerHTML = list.length === 0 ? '<div class="note-text" style="padding:12px;text-align:center;">該当するユーザーがいません</div>' : list.map(u => {
+        const on = mm.checked.has(u.nickname);
+        const cnt = Array.isArray(u.membershipMonths) ? `${u.membershipMonths.length}か月 ・ ${fmtN(u.membershipPoint)}pt` : (u.membershipPoint ? `手入力 ${fmtN(u.membershipPoint)}pt` : '');
+        return `<label class="ic-user-row${on ? ' is-on' : ''}"><input type="checkbox" class="ic-m-chk" data-nick="${esc(u.nickname)}" ${on ? 'checked' : ''}><span class="ic-user-nm">${esc(u.nickname)}</span><span class="ic-muted">${esc(cnt)}</span></label>`;
+      }).join('');
+    }
+    const d = memberDiff(), btn = $('ic-m-save'), n = d.add.length + d.remove.length;
+    btn.disabled = n === 0;
+    btn.textContent = n === 0 ? '変更はありません' : `💾 ${mm.month.replace('-', '年')}月分を保存（追加${d.add.length}人／取消${d.remove.length}人）`;
+    $('ic-m-summary').textContent = `${mm.month.replace('-', '年')}月：契約 ${mm.checked.size}人`;
+  }
+  async function saveMember(btn) {
+    const mm = state.m, d = memberDiff();
+    const ok = await showConfirmModal(`${mm.month.replace('-', '年')}月分のメンバーシップを保存します。\n\n追加：${d.add.length}人${d.add.length && d.add.length <= 8 ? '（' + d.add.join('、') + '）' : ''}\n取消：${d.remove.length}人${d.remove.length && d.remove.length <= 8 ? '（' + d.remove.join('、') + '）' : ''}\n\nptは自動で計算されます。よろしいですか？`);
+    if (!ok) return;
+    await withBusy(btn, '保存中...', async () => {
+      try {
+        const r = await call('adminSetMembershipMonths', { month: mm.month, add: d.add, remove: d.remove });
+        await loadUsers(true); resetMemberChecks(); renderMember();
+        const bad = Object.entries(r.results).filter(([, v]) => v === 'notfound').map(([k]) => k);
+        setStatus($('ic-m-status'), `✅ 保存しました（1か月 ${fmtN(r.monthlyPoint)}pt）` + (bad.length ? `\n見つからない：${bad.join('、')}` : ''), 'ok');
+      } catch (err) { setStatus($('ic-m-status'), '❌ ' + errMsg(err), 'error'); }
+    });
+  }
+  async function saveRate(btn) {
+    const v = Number($('ic-m-rate').value);
+    if ($('ic-m-rate').value === '' || !Number.isInteger(v) || v < 0) { setStatus($('ic-m-rate-status'), '❌ 0以上の整数を入力してください', 'error'); return; }
+    const ok = await showConfirmModal(`1か月あたりのptを ${fmtN(state.m.rate)} → ${fmtN(v)} に変更します。\n月で登録済みの全員のptが計算し直されます。\n\nよろしいですか？`);
+    if (!ok) return;
+    await withBusy(btn, '変更中...', async () => {
+      try {
+        const r = await call('adminSetMembershipRate', { monthlyPoint: v });
+        state.m.rate = v; await loadUsers(true); renderMember();
+        setStatus($('ic-m-rate-status'), `✅ 変更しました（${r.updated}人のptを計算し直しました）`, 'ok');
+      } catch (err) { setStatus($('ic-m-rate-status'), '❌ ' + errMsg(err), 'error'); }
+    });
+  }
+  // ユーザー詳細からの、個別の月の追加・取消／繰越分
+  async function userMonth(month, action, btn) {
+    if (!chk) return;
+    if (!/^\d{4}-\d{2}$/.test(month)) { setStatus($('ic-chk-msg'), '❌ 月を選んでください', 'error'); return; }
+    await withBusy(btn, '...', async () => {
+      try {
+        const nick = chk.nickname;
+        await call('adminSetMembershipMonths', { month, [action]: [nick] });
+        await loadUsers(true);
+        await openUser(nick, action === 'add' ? `✅ ${month} を登録しました` : `✅ ${month} を取り消しました`, 'ok');
+      } catch (err) { setStatus($('ic-chk-msg'), '❌ ' + errMsg(err), 'error'); }
+    });
+  }
+  async function saveUserBase(btn) {
+    if (!chk) return;
+    const v = Number($('ic-mm-base').value);
+    if ($('ic-mm-base').value === '' || !Number.isInteger(v) || v < 0) { setStatus($('ic-chk-msg'), '❌ 0以上の整数を入力してください', 'error'); return; }
+    await withBusy(btn, '保存中...', async () => {
+      try {
+        const nick = chk.nickname;
+        await call('adminSetMembershipBase', { nickname: nick, base: v });
+        await loadUsers(true);
+        await openUser(nick, '✅ 繰越分を保存しました', 'ok');
+      } catch (err) { setStatus($('ic-chk-msg'), '❌ ' + errMsg(err), 'error'); }
+    });
+  }
+
   // ---------- ユーザー詳細（プレビュー・pt・スタンプ・アイコン） ----------
   let chk = null; // { nickname, data, year }
 
@@ -1233,7 +1352,8 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       const data = await call('adminGetUserPreview', { nickname });
       const cfg = getCfg();
       const keep = chk && chk.nickname === nickname ? chk.year : null;
-      chk = { nickname, data, year: keep || (Number.isInteger(cfg.season) ? cfg.season : cfg.legacySeason) };
+      if (!state.m.rate) await loadRate();
+      chk = { nickname, data, rate: state.m.rate, year: keep || (Number.isInteger(cfg.season) ? cfg.season : cfg.legacySeason) };
       renderCheck(message, kind);
     } catch (err) {
       console.error('adminGetUserPreview error:', err);
@@ -1277,23 +1397,9 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       </div>
 
       <div class="admin-panel ic-box">
-        <div class="ic-title">① マイページのスタンプカード（プレビュー）</div>
-        <label class="field-label">表示する年</label>
-        <select id="ic-chk-year">${years.map(y => `<option value="${y}"${y === year ? ' selected' : ''}>${y}年${y === cfg.season ? '（公開中）' : ''}</option>`).join('')}</select>
-        <div class="ic-preview ic-preview-ro">
-          ${bgPath ? `<img class="ic-card-bg" ${tattr(bgPath)} alt="台紙">` : '<div class="note-text" style="padding:24px;text-align:center;">この年の台紙は未設定です</div>'}
-          ${shown.map(kw => `<img class="ic-stamp" alt="" ${tattr(kw.img)}
-              style="left:${Number(kw.x) * 100}%;top:${Number(kw.y) * 100}%;width:${Number(kw.widthPercent) * 100}%">`).join('')}
-        </div>
-        <div class="ic-hint">この年に押されているスタンプ：${shown.length}個（管理画面では軽い画像で表示しています）</div>
-        ${noConfig.length ? `<div class="ic-hint">スタンプ設定が無い記録（台紙には出ません）：${esc(noConfig.join('、'))}</div>` : ''}
-        ${missingImg.length ? `<div class="ic-bad">❌ スタンプの画像が見つかりません：${missingImg.map(m => `${esc(m.id)}（${esc(m.path || '')}）`).join('、')}</div>` : ''}
-      </div>
-
-      <div class="admin-panel ic-box">
-        <div class="ic-title">② ポイント</div>
+        <div class="ic-title">① ポイント</div>
         <div class="ic-pt-list">
-          <div>メンバーシップpt：${fmtN(pt.membershipPoint)}</div>
+          <div>メンバーシップpt：${fmtN(pt.membershipPoint)}${data.membership && data.membership.months ? `（${data.membership.months.length}か月＋繰越${fmtN(data.membership.base)}）` : '（手入力）'}</div>
           <div>スタンプpt：${fmtN(pt.stampPoint)}</div>
           <div><strong>カラシン推しpt：${fmtN(pt.colorsingPoint)}</strong></div>
           <div>消費したpt：${fmtN(pt.spentPoint)}</div>
@@ -1313,7 +1419,16 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       </div>
 
       <div class="admin-panel ic-box">
-        <div class="ic-title">③ スタンプを押す</div>
+        <div class="ic-title">⭐ メンバーシップ契約の月（1か月 ${fmtN(chk.rate || 0)}pt）</div>
+        ${data.membership && data.membership.months ? `
+          <div class="ic-chip-row">${data.membership.months.length === 0 ? '<span class="ic-muted">登録なし</span>' : data.membership.months.map(m => `<span class="ic-chip">${esc(m)}<button type="button" class="ic-mm-rm" data-m="${esc(m)}" aria-label="取り消す">×</button></span>`).join('')}</div>
+        ` : `<div class="ic-hint">まだ月での登録はありません（現在のメンバーシップpt ${fmtN(pt.membershipPoint)} は手入力の値です。月を登録すると、この値は「繰越分」として残り、そこに月ぶんが加算されます）。</div>`}
+        <div class="ic-btn-row"><input type="month" id="ic-mm-new" value="${nowMonthStr()}"><button type="button" id="ic-mm-add" class="btn-cta">＋ この月を登録</button></div>
+        <label class="field-label" style="margin-top:10px;">繰越分（月の登録とは別に、最初から持っているpt）</label>
+        <div class="ic-btn-row"><input type="number" id="ic-mm-base" min="0" step="1" value="${data.membership ? data.membership.base : pt.membershipPoint}" style="width:130px;"><button type="button" id="ic-mm-base-btn" class="admin-tab-btn">保存</button></div>
+      </div>
+      <div class="admin-panel ic-box">
+        <div class="ic-title">② スタンプを押す</div>
         ${addable.length === 0 ? `<div class="ic-hint">${year}年のスタンプは、すべて押されています（または未登録です）。</div>` : `
           <label class="field-label">${year}年のスタンプで、まだ押されていないもの</label>
           <select id="ic-stamp-add-sel">${addable.map(k => `<option value="${esc(k.id)}">${esc(k.id)}</option>`).join('')}</select>
@@ -1328,7 +1443,7 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       </div>
 
       <div class="admin-panel ic-box">
-        <div class="ic-title">④ アイコン（${data.icons.length}枚）</div>
+        <div class="ic-title">③ アイコン（${data.icons.length}枚）</div>
         ${data.icons.length === 0 ? '<div class="note-text">アイコンはありません</div>'
           : `<div class="ic-tiles">${data.icons.map(i => `
               <div class="ic-tile ${i.exists ? '' : 'ic-tile-bad'}">
@@ -1338,6 +1453,18 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
                 <button type="button" class="ic-del-img ic-icon-rm" data-path="${esc(i.path)}">外す</button>
               </div>`).join('')}</div>`}
         <button type="button" id="ic-usr-to-gift" class="btn-cta" style="margin-top:10px;">🎁 この人にアイコンを贈る</button>
+      </div>      <div class="admin-panel ic-box">
+        <div class="ic-title">④ マイページのスタンプカード（プレビュー）</div>
+        <label class="field-label">表示する年</label>
+        <select id="ic-chk-year">${years.map(y => `<option value="${y}"${y === year ? ' selected' : ''}>${y}年${y === cfg.season ? '（公開中）' : ''}</option>`).join('')}</select>
+        <div class="ic-preview ic-preview-ro">
+          ${bgPath ? `<img class="ic-card-bg" ${tattr(bgPath)} alt="台紙">` : '<div class="note-text" style="padding:24px;text-align:center;">この年の台紙は未設定です</div>'}
+          ${shown.map(kw => `<img class="ic-stamp" alt="" ${tattr(kw.img)}
+              style="left:${Number(kw.x) * 100}%;top:${Number(kw.y) * 100}%;width:${Number(kw.widthPercent) * 100}%">`).join('')}
+        </div>
+        <div class="ic-hint">この年に押されているスタンプ：${shown.length}個（管理画面では軽い画像で表示しています）</div>
+        ${noConfig.length ? `<div class="ic-hint">スタンプ設定が無い記録（台紙には出ません）：${esc(noConfig.join('、'))}</div>` : ''}
+        ${missingImg.length ? `<div class="ic-bad">❌ スタンプの画像が見つかりません：${missingImg.map(m => `${esc(m.id)}（${esc(m.path || '')}）`).join('、')}</div>` : ''}
       </div>`;
     setStatus($('ic-pt-status'), message, kind);
     if (message && !$('ic-pt-status').textContent) setStatus($('ic-chk-msg'), message, kind);
@@ -1637,6 +1764,11 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       });
       return;
     }
+    if (t.id === 'ic-m-save') { await saveMember(t); return; }
+    if (t.id === 'ic-m-rate-save') { await saveRate(t); return; }
+    if (t.id === 'ic-mm-add') { await userMonth($('ic-mm-new').value, 'add', t); return; }
+    if (t.classList.contains('ic-mm-rm')) { await userMonth(t.dataset.m, 'remove', t); return; }
+    if (t.id === 'ic-mm-base-btn') { await saveUserBase(t); return; }
     if (t.id === 'ic-ev-new') { openEvEditor(null); return; }
     const evb = t.closest('.ic-ev-edit'); if (evb) { openEvEditor(state.ev.list.find(e => e.id === evb.dataset.id)); return; }
     if (t.id === 'ic-ev-back') { renderEvList(); return; }
@@ -1697,7 +1829,7 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     if (t.classList.contains('ic-pt-btn')) { await adjustPoint(t.dataset.mode, t); return; }
 
     const subBtn = t.closest('.ic-subnav [data-sub]');
-    if (subBtn) { showSub(subBtn.dataset.sub); return; }
+    if (subBtn) { showSub(subBtn.dataset.sub); if (subBtn.dataset.sub === 'users') showUserList(); return; }
 
     if (t.id === 'ic-up-btn') {
       await withBusy(t, 'アップロード中...', uploadSelected);
@@ -1751,6 +1883,8 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
       return;
     }
     if (t.id === 'ic-chk-year' && chk) { chk.year = Number(t.value); renderCheck(); return; }
+    if (t.id === 'ic-m-month') { if (/^\d{4}-\d{2}$/.test(t.value)) { state.m.month = t.value; resetMemberChecks(); renderMember(); } return; }
+    if (t.classList.contains('ic-m-chk')) { if (t.checked) state.m.checked.add(t.dataset.nick); else state.m.checked.delete(t.dataset.nick); renderMember(); return; }
     if (t.classList.contains('ic-b-chk')) {
       if (t.checked) state.b.selected.add(t.dataset.nick); else state.b.selected.delete(t.dataset.nick);
       renderBulk(); return;
@@ -1787,6 +1921,7 @@ export function initIconsTab({ functions, httpsCallable, getPassword, escapeHtml
     if (t.classList.contains('ic-picker-q')) { const id = t.closest('.ic-picker').dataset.picker; pickers[id].q = t.value; renderPickerGrid(id); }
     if (t.classList.contains('ic-ev-iname')) state.ev.draft.items[Number(t.dataset.i)].name = t.value;
     if (t.classList.contains('ic-ev-icost')) state.ev.draft.items[Number(t.dataset.i)].cost = t.value === '' ? 0 : Number(t.value);
+    if (t.id === 'ic-m-q') { state.m.q = t.value; renderMember(); }
     if (t.id === 'ic-g-q') { state.g.q = t.value; renderGiftAll(); }
     if (t.id === 'ic-usr-q') renderUserList();
     if (t.id === 'ic-b-q') { state.b.q = t.value; renderBulk(); }

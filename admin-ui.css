@@ -161,3 +161,7 @@ button.ic-user-row { width: 100%; text-align: left; font: inherit; color: inheri
 .ic-ev-costrow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .ic-ev-costrow input { width: 92px; }
 .ic-ev-costrow .admin-tab-btn { min-height: 40px; padding: 4px 10px; font-size: 14px; }
+
+.ic-chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.ic-chip { display: inline-flex; align-items: center; gap: 4px; background: #eef1fb; border: 1px solid #c9d1ee; border-radius: 999px; padding: 4px 4px 4px 12px; font-size: 14px; }
+.ic-chip button { width: 28px; height: 28px; border: none; border-radius: 50%; background: #dfe4f6; font-size: 16px; cursor: pointer; }
